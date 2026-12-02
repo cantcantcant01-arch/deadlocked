@@ -35,8 +35,14 @@ pub mod cs2 {
     #[cfg(windows)]
     pub const PHYSICS_LIB: &str = "vphysics2.dll";
 
-    pub const LIBS: [&str; 6] = [
-        CLIENT_LIB, ENGINE_LIB, TIER0_LIB, INPUT_LIB, SDL_LIB, SCHEMA_LIB,
+    pub const LIBS: [&str; 7] = [
+        CLIENT_LIB,
+        ENGINE_LIB,
+        TIER0_LIB,
+        INPUT_LIB,
+        SDL_LIB,
+        SCHEMA_LIB,
+        PHYSICS_LIB,
     ];
 
     pub const DEFAULT_FOV: u32 = 90;
