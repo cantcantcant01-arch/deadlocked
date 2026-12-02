@@ -8,7 +8,7 @@ This branch is a separate Windows port-in-progress. The original Linux implement
 - The mouse backend uses Win32 `SendInput`; it does not need the original Linux `uinput` driver.
 - The GUI uses the Windows event loop and WGL.
 - The overlay gets the CS2 client-window bounds from Win32.
-- Windows keyboard and mouse-button hotkeys use `GetAsyncKeyState`; mouse-wheel hotkeys use Winit raw device events.
+- Windows keyboard and mouse-button hotkeys use `GetAsyncKeyState`; vertical mouse-wheel hotkeys use Winit raw device events and are delivered as a one-poll key press.
 - The Windows SchemaSystem signature and TypeScope hash-table layout are separated from the Linux layout.
 - Windows signatures are provided for the local-player controller, view matrix, global variables, SchemaSystem, build number, physics-query interface, and surface-properties manager. The physics and surface signatures are optional: if a game update changes them, those dependent features are skipped instead of blocking startup.
 
