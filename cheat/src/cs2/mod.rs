@@ -326,7 +326,7 @@ impl CS2 {
         data.in_game = true;
         data.is_ffa = is_ffa;
         data.map_name = self.current_map();
-        data.map_build_date = self.process.read_string(self.offsets.direct.build_date);
+        data.map_build_date = self.build_identifier();
         data.bvh_available = self.bvh.is_some() && self.current_bvh == data.map_name;
         data.aimbot_active = if self.aimbot_config(config).mode == KeyMode::Toggle {
             self.aim.active
@@ -464,6 +464,23 @@ impl CS2 {
             .read_string(self.process.read(global_vars + 0x198))
     }
 
+    fn build_identifier(&self) -> String {
+        #[cfg(target_os = "linux")]
+        {
+            self.process.read_string(self.offsets.direct.build_date)
+        }
+
+        #[cfg(windows)]
+        {
+            let address = self.offsets.direct.build_date;
+            if address == 0 {
+                String::new()
+            } else {
+                self.process.read::<u32>(address).to_string()
+            }
+        }
+    }
+
     fn distance_scale(&self, distance: f32) -> f32 {
         if distance > 500.0 {
             1.0
@@ -475,7 +492,7 @@ impl CS2 {
     fn check_bvh(&mut self) {
         let current_map = self.current_map();
         if current_map != self.current_bvh {
-            let build_date = self.process.read_string(self.offsets.direct.build_date);
+            let build_date = self.build_identifier();
             self.bvh = load_map(&current_map, &build_date);
             let loaded_from_cache = self.bvh.is_some();
 
