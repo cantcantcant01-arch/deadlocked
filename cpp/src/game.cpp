@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cmath>
 #include <cstring>
 #include <limits>
 #include <utility>
@@ -468,7 +467,7 @@ std::optional<SoundType> Player::sound(const GameReader& game) const {
     const bool is_scoped = scoped(game);
 
     if (walking || standing) return std::nullopt;
-    if (is_scoped && weapon_class(current_weapon) == WeaponClass::sniper) {
+    if (is_scoped && deadlocked::weapon_class(current_weapon) == WeaponClass::sniper) {
         return SoundType::weapon;
     }
     if (speed > 150.0F || jumping || velocity.z < -200.0F) return SoundType::footstep;

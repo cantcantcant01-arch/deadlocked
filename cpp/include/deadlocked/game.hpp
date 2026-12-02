@@ -198,7 +198,7 @@ private:
     AimState aim_;
     TargetState target_;
     TriggerState trigger_;
-    Offsets offsets_{}
+    Offsets offsets_{};
     bool is_valid_{};
     bool esp_active_{true};
     std::wstring memory_error_;

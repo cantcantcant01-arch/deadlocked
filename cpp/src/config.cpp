@@ -12,7 +12,7 @@ WeaponConfig WeaponConfig::enabled(const bool value) {
 
 AimConfig::AimConfig() {
     global = WeaponConfig::enabled(true);
-    constexpr std::array weapons{
+    constexpr std::array weapon_list{
         Weapon::none,
         Weapon::cz75, Weapon::desert_eagle, Weapon::dual_berettas, Weapon::five_seven,
         Weapon::glock, Weapon::p2000, Weapon::p250, Weapon::revolver, Weapon::tec9, Weapon::usp,
@@ -31,7 +31,7 @@ AimConfig::AimConfig() {
         Weapon::flashbang, Weapon::he, Weapon::smoke, Weapon::molotov, Weapon::decoy, Weapon::incendiary,
         Weapon::taser, Weapon::c4, Weapon::healthshot
     };
-    for (const auto weapon : weapons) {
+    for (const auto weapon : weapon_list) {
         this->weapons.emplace(weapon, WeaponConfig{});
     }
 }
