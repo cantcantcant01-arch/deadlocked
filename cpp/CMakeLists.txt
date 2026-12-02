@@ -8,6 +8,7 @@ option(DEADLOCKED_READ_ONLY "Disable writes to another process" OFF)
 add_library(deadlocked_shared
     src/shared.cpp
     src/math.cpp
+    src/config.cpp
 )
 target_include_directories(deadlocked_shared PUBLIC include)
 target_compile_features(deadlocked_shared PUBLIC cxx_std_20)

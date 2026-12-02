@@ -1,5 +1,6 @@
 #include "deadlocked/shared.hpp"
 #include "deadlocked/math.hpp"
+#include "deadlocked/config.hpp"
 
 #include <cassert>
 #include <cmath>
@@ -60,5 +61,15 @@ int main() {
     const auto screen = math::world_to_screen({0.0F, 0.0F, 0.0F}, data);
     assert(screen && std::abs(screen->x - 400.5F) < 0.001F);
     assert(std::abs(screen->y - 300.5F) < 0.001F);
+
+    const Config config{};
+    assert(config.fps == 120);
+    assert(config.font == Font::fira_sans);
+    assert(config.player.enabled);
+    assert(config.aim.aimbot_hotkey == KeyCode::mouse5);
+    assert(config.aim.weapons.size() > 60);
+    assert(config.hud.hitmarker.enabled);
+    assert(config.radar.enabled);
+    assert(weapon_config(config.aim, Weapon::ak47).aimbot.enabled);
     return 0;
 }

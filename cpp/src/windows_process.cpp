@@ -3,7 +3,7 @@
 #if defined(_WIN32)
 
 #include <algorithm>
-#include <cctype>
+#include <cwchar>
 #include <cstring>
 #include <limits>
 #include <sstream>
@@ -13,10 +13,6 @@
 
 namespace deadlocked::win32 {
 namespace {
-
-std::wstring widen_ascii(std::string_view value) {
-    return std::wstring(value.begin(), value.end());
-}
 
 struct WindowSearch {
     DWORD pid{};
