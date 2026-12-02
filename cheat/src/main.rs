@@ -74,6 +74,8 @@ fn main() {
             return;
         }
     };
+    #[cfg(windows)]
+    event_loop.listen_device_events(winit::event_loop::DeviceEvents::Always);
     event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
     let mut app = App::new(channel_gui_game, channel_gui_radar, data);
     event_loop.run_app(&mut app).unwrap();
