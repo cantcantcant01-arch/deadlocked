@@ -1,6 +1,8 @@
 #include "deadlocked/shared.hpp"
+#include "deadlocked/math.hpp"
 
 #include <cassert>
+#include <cmath>
 #include <string_view>
 
 int main() {
@@ -30,5 +32,33 @@ int main() {
     Data data{};
     assert(data.window_size.x == 1.0F);
     assert(data.weapon == Weapon::none);
+
+    const auto angles = math::angles_from_vector({1.0F, 1.0F, 0.0F});
+    assert(std::abs(angles.x) < 0.001F);
+    assert(std::abs(angles.y - 45.0F) < 0.001F);
+    assert(std::abs(math::angles_to_fov({0.0F, 179.0F}, {0.0F, -179.0F}) - 2.0F) < 0.001F);
+
+    Vec2 clamped{120.0F, 190.0F};
+    math::clamp_angles(clamped);
+    assert(std::abs(clamped.x - 89.0F) < 0.001F);
+    assert(std::abs(clamped.y + 170.0F) < 0.001F);
+
+    const auto sphere = math::ray_sphere_distance(
+        {0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F},
+        {0.0F, 0.0F, 5.0F}, 1.0F
+    );
+    assert(sphere && std::abs(*sphere - 4.0F) < 0.001F);
+
+    const auto box = math::ray_box_distance(
+        {0.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F},
+        {-1.0F, -1.0F, 4.0F}, {1.0F, 1.0F, 6.0F}
+    );
+    assert(box && std::abs(*box - 4.0F) < 0.001F);
+
+    data.view_matrix = Mat4::identity();
+    data.window_size = {800.0F, 600.0F};
+    const auto screen = math::world_to_screen({0.0F, 0.0F, 0.0F}, data);
+    assert(screen && std::abs(screen->x - 400.5F) < 0.001F);
+    assert(std::abs(screen->y - 300.5F) < 0.001F);
     return 0;
 }
