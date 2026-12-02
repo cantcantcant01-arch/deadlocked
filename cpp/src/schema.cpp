@@ -16,7 +16,8 @@ void insert_class(const Process& process, std::unordered_map<std::string, Class>
     if (data == 0) return;
     auto entry = Class::from_memory(process, data);
     if (!entry.name().empty()) {
-        classes.insert_or_assign(entry.name(), std::move(entry));
+        const auto class_name = entry.name();
+        classes.insert_or_assign(class_name, std::move(entry));
     }
 }
 
@@ -128,7 +129,8 @@ std::optional<Schema> Schema::create(
         if (scope_address == 0) continue;
         auto scope = ModuleScope::from_memory(process, scope_address);
         if (!scope.name().empty()) {
-            result.scopes_.insert_or_assign(scope.name(), std::move(scope));
+            const auto scope_name = scope.name();
+            result.scopes_.insert_or_assign(scope_name, std::move(scope));
         }
     }
     return result;
