@@ -6,7 +6,7 @@ use std::{
 
 use bytemuck::Pod;
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, BOOL, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, POINT, RECT},
+    Foundation::{CloseHandle, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, POINT, RECT},
     System::{
         Diagnostics::{
             Debug::{ReadProcessMemory, WriteProcessMemory},
@@ -21,7 +21,8 @@ use windows_sys::Win32::{
             PROCESS_VM_READ, PROCESS_VM_WRITE,
         },
     },
-    UI::WindowsAndMessaging::{ClientToScreen, EnumWindows, GetClientRect, GetWindowThreadProcessId, IsWindowVisible},
+    UI::WindowsAndMessaging::{EnumWindows, GetClientRect, GetWindowThreadProcessId, IsWindowVisible},
+    Graphics::Gdi::ClientToScreen,
 };
 
 use glam::IVec2;
@@ -445,7 +446,7 @@ impl Process {
             bounds: Option<(IVec2, IVec2)>,
         }
 
-        unsafe extern "system" fn visit_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        unsafe extern "system" fn visit_window(hwnd: HWND, lparam: LPARAM) -> i32 {
             let search = unsafe { &mut *(lparam as *mut Search) };
             let mut pid = 0u32;
             if unsafe { GetWindowThreadProcessId(hwnd, &mut pid) } == 0
