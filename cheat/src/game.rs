@@ -105,18 +105,25 @@ impl GameManager {
         if self.memory_failures < REPORT_AFTER {
             return;
         }
-        error::report(
-            AppError::new(
-                "process-memory",
-                "Cannot access the game's memory",
-                "deadlocked will keep retrying.",
-            )
-            .details(reason)
+        let access_error = AppError::new(
+            "process-memory",
+            "Cannot access the game's memory",
+            "deadlocked will keep retrying.",
+        )
+        .details(reason);
+
+        #[cfg(target_os = "linux")]
+        let access_error = access_error
             .fix("Make sure the game and deadlocked run as the same user, and neither runs as root.")
             .fix("Check `cat /proc/sys/kernel/yama/ptrace_scope`. If it is 2 or 3, ptrace is restricted and needs to be relaxed.")
-            .fix("If the game runs in a container or sandbox (flatpak, pressure-vessel), run it natively or allow access to /proc.")
-            .fix("Restart the game, then deadlocked."),
-        );
+            .fix("If the game runs in a container or sandbox (flatpak, pressure-vessel), run it natively or allow access to /proc.");
+
+        #[cfg(windows)]
+        let access_error = access_error
+            .fix("Check that Windows has not denied this process access to the game.")
+            .fix("Do not disable Windows Security or anti-cheat protections to try to fix this.");
+
+        error::report(access_error.fix("Restart the game, then deadlocked."));
     }
 
     fn loop_duration(&self) -> Duration {
