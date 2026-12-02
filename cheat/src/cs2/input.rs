@@ -1,5 +1,8 @@
 #[cfg(windows)]
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::{
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use utils::DynamicBitSet;
 
@@ -9,12 +12,23 @@ use crate::{
 };
 
 #[cfg(windows)]
-static WINDOWS_MOUSE_WHEEL_STATE: AtomicU8 = AtomicU8::new(0);
+static WINDOWS_MOUSE_WHEEL_STATE: AtomicU64 = AtomicU64::new(0);
 
 #[cfg(windows)]
-const WHEEL_UP_BIT: u8 = 1 << 0;
+const WHEEL_UP_BIT: u64 = 1 << 0;
 #[cfg(windows)]
-const WHEEL_DOWN_BIT: u8 = 1 << 1;
+const WHEEL_DOWN_BIT: u64 = 1 << 1;
+#[cfg(windows)]
+const WHEEL_EVENT_TTL_MS: u64 = 150;
+
+#[cfg(windows)]
+fn windows_now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .min((u64::MAX >> 2) as u128) as u64
+}
 
 #[cfg(windows)]
 pub(crate) fn record_mouse_wheel(delta: winit::event::MouseScrollDelta) {
@@ -32,7 +46,20 @@ pub(crate) fn record_mouse_wheel(delta: winit::event::MouseScrollDelta) {
     };
 
     if bit != 0 {
-        WINDOWS_MOUSE_WHEEL_STATE.fetch_or(bit, Ordering::Relaxed);
+        let now = windows_now_ms();
+        let _ = WINDOWS_MOUSE_WHEEL_STATE.fetch_update(
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+            |previous| {
+                let previous_time = previous >> 2;
+                let pending = if now.saturating_sub(previous_time) <= WHEEL_EVENT_TTL_MS {
+                    previous & 0b11
+                } else {
+                    0
+                };
+                Some((now << 2) | pending | bit)
+            },
+        );
     }
 }
 
@@ -102,7 +129,13 @@ fn windows_key_state() -> Vec<u8> {
 
     // Windows reports wheel movement as an event, not a held key state.
     // Consume the raw wheel event collected by the Winit device-event handler.
-    let wheel_state = WINDOWS_MOUSE_WHEEL_STATE.swap(0, Ordering::AcqRel);
+    let wheel_event = WINDOWS_MOUSE_WHEEL_STATE.swap(0, Ordering::AcqRel);
+    let event_time = wheel_event >> 2;
+    let wheel_state = if windows_now_ms().saturating_sub(event_time) <= WHEEL_EVENT_TTL_MS {
+        wheel_event & 0b11
+    } else {
+        0
+    };
     for (key, bit) in [
         (KeyCode::MouseWheelUp, WHEEL_UP_BIT),
         (KeyCode::MouseWheelDown, WHEEL_DOWN_BIT),
