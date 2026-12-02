@@ -3,6 +3,7 @@ use std::{num::NonZeroU32, sync::Arc};
 use egui::{Color32, Stroke, Style};
 use egui_glow::glow::{self, HasContext as _};
 use glutin::prelude::PossiblyCurrentGlContext;
+#[cfg(target_os = "linux")]
 use winit::platform::x11::{WindowAttributesExtX11, WindowType};
 
 use crate::{font::Font, ui::color::Colors};
@@ -30,16 +31,21 @@ impl WindowContext {
         use winit::raw_window_handle::HasWindowHandle as _;
 
         let winit_window_builder = if overlay {
-            winit::window::WindowAttributes::default()
+            let attributes = winit::window::WindowAttributes::default()
                 .with_decorations(false)
                 .with_inner_size(winit::dpi::PhysicalSize::new(1, 1))
                 .with_position(winit::dpi::PhysicalPosition::new(0, 0))
                 .with_resizable(false)
                 .with_transparent(true)
                 .with_window_level(winit::window::WindowLevel::AlwaysOnTop)
+                .with_title("deadlocked_overlay");
+
+            #[cfg(target_os = "linux")]
+            let attributes = attributes
                 .with_override_redirect(true)
-                .with_x11_window_type(vec![WindowType::Tooltip])
-                .with_title("deadlocked_overlay")
+                .with_x11_window_type(vec![WindowType::Tooltip]);
+
+            attributes
         } else {
             winit::window::WindowAttributes::default()
                 .with_inner_size(winit::dpi::LogicalSize::new(750, 450))
@@ -57,11 +63,14 @@ impl WindowContext {
                 .with_transparency(false)
         };
 
-        let (mut window, gl_config) =
-            glutin_winit::DisplayBuilder::new() // let glutin-winit helper crate handle the complex parts of opengl context creation
-                .with_preference(glutin_winit::ApiPreference::FallbackEgl) // https://github.com/emilk/egui/issues/2520#issuecomment-1367841150
-                .with_window_attributes(Some(winit_window_builder.clone()))
-                .build(
+        let display_builder = glutin_winit::DisplayBuilder::new()
+            .with_window_attributes(Some(winit_window_builder.clone()));
+
+        #[cfg(target_os = "linux")]
+        let display_builder = display_builder
+            .with_preference(glutin_winit::ApiPreference::FallbackEgl);
+
+        let (mut window, gl_config) = display_builder.build(
                     event_loop,
                     config_template_builder,
                     |mut config_iterator| {
