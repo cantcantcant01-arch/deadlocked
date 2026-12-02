@@ -155,16 +155,30 @@ impl CS2 {
         data.map_build_date.clear();
         data.bvh_available = false;
 
-        let sdl_window: usize = self.process.read(self.offsets.direct.sdl_window);
-        if sdl_window == 0 {
-            data.window_position = Vec2::ZERO;
-            data.window_size = Vec2::ONE;
-        } else {
-            data.window_position = self.process.read::<IVec2>(sdl_window + 0x18).as_vec2();
-            data.window_size = self
-                .process
-                .read::<IVec2>(sdl_window + 0x18 + 0x08)
-                .as_vec2();
+        #[cfg(target_os = "linux")]
+        {
+            let sdl_window: usize = self.process.read(self.offsets.direct.sdl_window);
+            if sdl_window == 0 {
+                data.window_position = Vec2::ZERO;
+                data.window_size = Vec2::ONE;
+            } else {
+                data.window_position = self.process.read::<IVec2>(sdl_window + 0x18).as_vec2();
+                data.window_size = self
+                    .process
+                    .read::<IVec2>(sdl_window + 0x20)
+                    .as_vec2();
+            }
+        }
+
+        #[cfg(windows)]
+        {
+            if let Some((position, size)) = self.process.window_bounds() {
+                data.window_position = position.as_vec2();
+                data.window_size = size.as_vec2();
+            } else {
+                data.window_position = Vec2::ZERO;
+                data.window_size = Vec2::ONE;
+            }
         }
 
         let Some(local_player) = Player::local_player(self) else {
