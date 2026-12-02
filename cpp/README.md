@@ -1,36 +1,36 @@
 # Deadlocked C++ port
 
-This directory is the native C++20 implementation track. The Rust code is retained as
-the reference implementation; the C++ work is kept on the existing \`cpp-port\` branch.
+The native C++20 implementation is developed on this existing \`cpp-port\` branch. The
+original Rust branches remain as reference implementations and have not been replaced.
 
-## Current status
+## Implemented in C++ so far
 
-### Ported into C++ so far
-
-- Shared player, bomb, entity, weapon, team, and skeleton data models
-- Weapon index/name/icon/class mappings
-- Core math, angle handling, world-to-screen projection, acceleration helpers, and ray geometry
-- Configuration data structures and defaults for aim, player display, HUD, text, radar, colors, keys, and fonts
-- Windows process discovery and documented Win32 process/module APIs
-- Windows module/export/interface lookup, pattern scanning, process memory read/write wrappers, and game-window bounds discovery
-- Native Windows mouse input wrapper using \`SendInput\`
-- CMake targets and initial regression tests
+- Shared player, bomb, weapon, team, entity, skeleton, and protocol data types
+- Weapon index/name/icon/class conversions and skeleton connections
+- Math, angle handling, projection, acceleration, and ray geometry
+- Configuration structures and original defaults
+- Windows process discovery, module enumeration, PE export lookup, pattern scanning,
+  SchemaSystem access, and generated CS2 offsets
+- Win32 process reads/writes and game-window bounds lookup
+- Native Windows keyboard/mouse polling, press-edge detection, wheel events, and SendInput
+- Initial player/entity cache and live game-data snapshot collection
+- First settings behaviors: ESP toggle, no-flash, FOV setting, smoke settings, and recoil control
+- CMake targets and initial shared-core tests
 - Windows and Linux CI workflow definition
 
-### Not ported yet
+## Still outstanding
 
-- BVH/map collision parsing and ray-based visibility/penetration checks
-- Remaining feature modules, including full aim/trigger/grenade behavior
-- Full overlay renderer and settings UI
-- Audio playback and asset/font integration
-- Configuration file parsing and persistence
-- Radar client, updater, and companion TCP/WebSocket server
-- Complete Windows runtime validation against the game
+- BVH/map parsing and collision/line-of-sight/penetration system
+- Remaining gameplay feature modules, including aim, trigger, and grenade alignment
+- Full overlay renderer and settings/configuration UI
+- TOML configuration load/save and error reporting
+- Audio playback and bundled asset/font loading
+- Radar communication, update mechanism, and companion TCP/WebSocket server
+- End-to-end runtime validation against the current CS2 build
 
-**This is not a finished replacement for the Rust client yet.** The current executable is still
-a development entry point; the Windows data-reader/features are library code and the original
-overlay/settings UI is not yet present. Passing the shared-core tests does not demonstrate that
-the game integration works.
+**This is not yet a finished replacement for the Rust client.** The executable still needs to
+be wired to the complete Windows application/overlay. The ported game reader is not proof that
+current game signatures or live behavior work correctly.
 
 ## Build on Windows
 
@@ -44,20 +44,19 @@ cmake --build cpp/build --config Release
 ctest --test-dir cpp/build -C Release --output-on-failure
 \`\`\`
 
-The initial executable is written to:
+The development executable is written to:
 
 \`\`\`text
 cpp\build\Release\deadlocked_cpp.exe
 \`\`\`
 
-To compile the Windows platform wrapper without enabling writes to another process, configure
-with:
+To compile in read-only mode (disabling remote-process writes and recoil mouse movement):
 
 \`\`\`powershell
 cmake -S cpp -B cpp/build-readonly -A x64 -DDEADLOCKED_READ_ONLY=ON
 cmake --build cpp/build-readonly --config Release
 \`\`\`
 
-No anti-cheat bypass, stealth feature, or kernel driver is part of this port. Windows process
-access can be denied by the operating system or game protections; this code does not attempt
-to circumvent those protections.
+No anti-cheat bypass, stealth feature, or kernel driver is included. Windows process access
+may be denied by the operating system or game protections; the code does not try to circumvent
+those protections.

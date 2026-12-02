@@ -379,12 +379,6 @@ bool Player::flashed(const GameReader& game) const {
     ) > 0.2F;
 }
 
-bool Player::scoped(const GameReader& game) const {
-    return game.process_.read<std::uint8_t>(
-        pawn_.address() + game.offsets_.pawn.is_scoped
-    ) != 0;
-}
-
 std::int32_t Player::color(const GameReader& game) const {
     return game.process_.read<std::int32_t>(controller_ + game.offsets_.controller.color);
 }
@@ -714,7 +708,8 @@ void GameReader::apply_recoil(const RcsConfig& config, const Player& local_playe
 
     const auto shots = local_player.shots_fired(*this);
     auto punch = weapon_type == WeaponClass::sniper ? Vec2{} : local_player.aim_punch(*this);
-    if (punch.x == 0.0F && punch.y == 0.0F && shots > 1) {
+    if (weapon_type != WeaponClass::sniper &&
+        punch.x == 0.0F && punch.y == 0.0F && shots > 1) {
         punch = recoil_.previous;
     }
 
@@ -846,8 +841,16 @@ void GameReader::apply_config(const Config& config) {
             }
         }
 
-        const auto& selected = weapon_config(config.aim, local->weapon());
-        apply_recoil(selected.rcs, *local);
+        const auto weapon_entry = config.aim.weapons.find(local->weapon());
+        const RcsConfig& selected_rcs =
+            weapon_entry != config.aim.weapons.end() && weapon_entry->second.rcs.enable_override
+                ? weapon_entry->second.rcs
+                : config.aim.global.rcs;
+#ifndef DEADLOCKED_READ_ONLY
+        apply_recoil(selected_rcs, *local);
+#else
+        (void)selected_rcs;
+#endif
     }
 
     for (const auto& entity : entities_) {
@@ -965,7 +968,7 @@ bool GameReader::update(Data& output, const Config& config) {
     output.aimbot_active = false;
     output.triggerbot_active = false;
     output.grenade_align_active = false;
-    output.esp_active = false;
+    output.esp_active = config.player.enabled && esp_active_;
     output.view_matrix = process_.read<Mat4>(offsets_.direct.view_matrix);
     output.view_angles = local->view_angles(*this);
 
