@@ -67,3 +67,7 @@ cmake --build cpp/build-readonly --config Release
 No anti-cheat bypass, stealth feature, or kernel driver is included. Windows process access
 may be denied by the operating system or game protections; the code does not try to circumvent
 those protections.
+
+## Downloadable Windows build
+
+After the Windows CI job succeeds, its Actions run contains an artifact ZIP named `deadlocked-windows-development-build` with `deadlocked_desktop.exe` and `deadlocked_cpp.exe`.
