@@ -18,6 +18,36 @@ const GLOBAL_VARS_SIGNATURE: &str = "48 8D 05 ? ? ? ? 45 31 E4 48 8B 00 44 8B 40
 #[cfg(windows)]
 const GLOBAL_VARS_SIGNATURE: &str = "48 89 15 ? ? ? ? 48 89 42";
 
+#[cfg(target_os = "linux")]
+const VPHYS_WORLD_SIGNATURE: &str =
+    "4c 8d 35 ? ? ? ? 49 8b 3e e8 ? ? ? ? 48 89 c2";
+#[cfg(windows)]
+const VPHYS_WORLD_SIGNATURE: &str =
+    "48 8B 0D ? ? ? ? 0F 57 C0 48 89";
+
+#[cfg(target_os = "linux")]
+const SURFACE_PROPERTIES_SIGNATURE: &str =
+    "48 8B 1D ? ? ? ? 48 85 DB 74 33 81 7B 34 ? ? ? ? 48 8D 05";
+#[cfg(windows)]
+const SURFACE_PROPERTIES_SIGNATURE: &str =
+    "48 8B 0D ? ? ? ? 48 C1 E0 05 48 03 41 28 C3";
+
+#[cfg(target_os = "linux")]
+const BUILD_IDENTIFIER_SIGNATURE: &str =
+    "4c 89 e6 e8 ? ? ? ? 48 8d 35 ? ? ? ? 48 8d 3d";
+#[cfg(windows)]
+const BUILD_IDENTIFIER_SIGNATURE: &str =
+    "89 05 ? ? ? ? 48 8D 0D ? ? ? ? FF 15 ? ? ? ? 48 8B 0D";
+
+#[cfg(target_os = "linux")]
+const BUILD_IDENTIFIER_RIP_OFFSET: usize = 11;
+#[cfg(windows)]
+const BUILD_IDENTIFIER_RIP_OFFSET: usize = 2;
+#[cfg(target_os = "linux")]
+const BUILD_IDENTIFIER_INSTRUCTION_SIZE: usize = 15;
+#[cfg(windows)]
+const BUILD_IDENTIFIER_INSTRUCTION_SIZE: usize = 6;
+
 macro_rules! field_stmt {
     ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, windows_input ()) => {{
         #[cfg(target_os = "linux")]
@@ -63,36 +93,20 @@ macro_rules! field_stmt {
             $off.$field.$fdef = 0;
         }
     }};
-    ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, optional_scan_ptr ($sig:expr, $lib:ident, rel($a:literal, $b:literal))) => {{
-        #[cfg(target_os = "linux")]
-        {
-            let Some(address) = $proc.scan($sig, $off.library.$lib) else {
-                utils::warn!(concat!("could not find optional '", stringify!($fdef), "' offset"));
-                $off.$field.$fdef = 0;
-                return None;
-            };
+    ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, optional_scan_ptr ($sig:expr, $lib:ident, rel($a:expr, $b:expr))) => {{
+        if let Some(address) = $proc.scan($sig, $off.library.$lib) {
             let address = $proc.get_relative_address(address, $a, $b);
             $off.$field.$fdef = $proc.read(address);
-        }
-        #[cfg(windows)]
-        {
-            let _ = ($sig, $a, $b);
+        } else {
+            utils::warn!(concat!("could not find optional '", stringify!($fdef), "' offset; dependent features will be unavailable"));
             $off.$field.$fdef = 0;
         }
     }};
-    ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, optional_scan ($sig:expr, $lib:ident, rel($a:literal, $b:literal))) => {{
-        #[cfg(target_os = "linux")]
-        {
-            let Some(address) = $proc.scan($sig, $off.library.$lib) else {
-                utils::warn!(concat!("could not find optional '", stringify!($fdef), "' offset"));
-                $off.$field.$fdef = 0;
-                return None;
-            };
+    ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, optional_scan ($sig:expr, $lib:ident, rel($a:expr, $b:expr))) => {{
+        if let Some(address) = $proc.scan($sig, $off.library.$lib) {
             $off.$field.$fdef = $proc.get_relative_address(address, $a, $b);
-        }
-        #[cfg(windows)]
-        {
-            let _ = ($sig, $a, $b);
+        } else {
+            utils::warn!(concat!("could not find optional '", stringify!($fdef), "' offset; dependent features will be unavailable"));
             $off.$field.$fdef = 0;
         }
     }};
@@ -273,9 +287,13 @@ schema! {
         view_matrix: scan(VIEW_MATRIX_SIGNATURE, client, rel(0x03, 0x07)),
         sdl_window: windows_window(),
         global_vars: scan(GLOBAL_VARS_SIGNATURE, client, rel(0x03, 0x07)),
-        vphys_world: optional_scan_ptr("4c 8d 35 ? ? ? ? 49 8b 3e e8 ? ? ? ? 48 89 c2", client, rel(3, 7)),
-        surface_properties: optional_scan_ptr("48 8B 1D ? ? ? ? 48 85 DB 74 33 81 7B 34 ? ? ? ? 48 8D 05", client, rel(3, 7)),
-        build_date: optional_scan("4c 89 e6 e8 ? ? ? ? 48 8d 35 ? ? ? ? 48 8d 3d", engine, rel(11, 15)),
+        vphys_world: optional_scan_ptr(VPHYS_WORLD_SIGNATURE, client, rel(3, 7)),
+        surface_properties: optional_scan_ptr(SURFACE_PROPERTIES_SIGNATURE, client, rel(3, 7)),
+        build_date: optional_scan(
+            BUILD_IDENTIFIER_SIGNATURE,
+            engine,
+            rel(BUILD_IDENTIFIER_RIP_OFFSET, BUILD_IDENTIFIER_INSTRUCTION_SIZE)
+        ),
     }
 
     convar: ConvarOffsets {
