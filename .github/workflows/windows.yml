@@ -20,6 +20,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
       - name: Check workspace
         run: cargo check --workspace --all-targets
+      - name: Run tests
+        run: cargo test --workspace --all-targets
       - name: Build Deadlocked
         run: cargo build --release --bin deadlocked
       - name: Upload Windows executable
