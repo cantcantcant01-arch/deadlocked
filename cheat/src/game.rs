@@ -12,8 +12,12 @@ use crate::{
     cs2::CS2,
     error::{self, AppError},
     message::{GameMessage, GameStatus, UiMessage},
-    os::mouse::{Mouse, check_uinput},
 };
+
+#[cfg(target_os = "linux")]
+use crate::os::mouse::{check_uinput, Mouse};
+#[cfg(windows)]
+use crate::os::mouse::Mouse;
 
 pub struct GameManager {
     channel: Channel<UiMessage, GameMessage>,
@@ -120,6 +124,7 @@ impl GameManager {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn open_mouse() -> Mouse {
     // keep the worker alive so fixing uinput does not require restarting the app
     loop {
@@ -145,4 +150,9 @@ fn open_mouse() -> Mouse {
         }
         sleep(Duration::from_secs(1));
     }
+}
+
+#[cfg(windows)]
+fn open_mouse() -> Mouse {
+    Mouse::open().expect("Windows mouse input initialization failed")
 }
