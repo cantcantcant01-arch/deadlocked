@@ -3,6 +3,7 @@
 #if defined(_WIN32)
 
 #include "deadlocked/constants.hpp"
+#include "deadlocked/math.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1262,9 +1263,13 @@ bool GameReader::update(Data& output, const Config& config) {
         apply_recoil(rcs, *local);
 #endif
     }
+#ifndef DEADLOCKED_READ_ONLY
     if (!spectator) update_triggerbot(config, *local);
     else cancel_triggerbot();
     update_triggerbot_shoot();
+#else
+    cancel_triggerbot();
+#endif
     (void)target_found;
     update_counter(previous_hits_, local->total_hits(*this), output.hit_sequence);
     update_counter(previous_kills_, local->round_kills(*this), output.kill_sequence);
