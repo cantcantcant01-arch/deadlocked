@@ -6,7 +6,7 @@ use std::{
 
 use bytemuck::Pod;
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE},
+    Foundation::{CloseHandle, BOOL, HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, POINT, RECT},
     System::{
         Diagnostics::{
             Debug::{ReadProcessMemory, WriteProcessMemory},
@@ -21,7 +21,10 @@ use windows_sys::Win32::{
             PROCESS_VM_READ, PROCESS_VM_WRITE,
         },
     },
+    UI::WindowsAndMessaging::{ClientToScreen, EnumWindows, GetClientRect, GetWindowThreadProcessId, IsWindowVisible},
 };
+
+use glam::IVec2;
 
 use crate::constants::cs2;
 
@@ -330,25 +333,168 @@ impl Process {
 
     pub fn get_interface_offset(&self, base_address: usize, interface_name: &str) -> Option<usize> {
         let create_interface = self.get_module_export(base_address, "CreateInterface")?;
-        let export_address = create_interface + 0x10;
+        let mut entry_point = create_interface;
+        let mut code = self.read_vec(entry_point, 32);
 
-        let mut interface_entry =
-            self.read(export_address + 0x07 + self.read::<u32>(export_address + 0x03) as usize);
+        // Follow a common relative-jump thunk before locating the global
+        // InterfaceReg list head.
+        if code.first() == Some(&0xE9) {
+            entry_point = self.get_relative_address(entry_point, 1, 5);
+            code = self.read_vec(entry_point, 32);
+        }
+        if code.len() < 16 {
+            return None;
+        }
 
-        while interface_entry != 0 {
-            let entry_name_address: usize = self.read(interface_entry + 8);
-            let entry_name = self.read_string(entry_name_address);
-            if entry_name.starts_with(interface_name) {
-                let vfunc_address = self.read::<usize>(interface_entry);
-                return Some(
-                    self.read::<u32>(vfunc_address + 0x03) as usize + vfunc_address + 0x07,
-                );
+        let mut registry_head = 0usize;
+        for index in 0..12usize {
+            if index + 7 > code.len() {
+                break;
+            }
+            if (code[index] == 0x48 || code[index] == 0x4C)
+                && code[index + 1] == 0x8B
+                && code[index + 2] & 0xC7 == 0x05
+            {
+                let slot = self.get_relative_address(entry_point + index, 3, 7);
+                registry_head = self.read(slot);
+                if registry_head != 0 {
+                    break;
+                }
+            }
+        }
+
+        if registry_head == 0 {
+            utils::warn!("could not resolve CreateInterface registry in module 0x{base_address:X}");
+            return None;
+        }
+
+        let mut entry = registry_head;
+        let mut visited = std::collections::HashSet::new();
+        while entry != 0 && visited.insert(entry) && visited.len() <= 1024 {
+            let factory: usize = self.read(entry);
+            let name_address: usize = self.read(entry + 0x08);
+            let next: usize = self.read(entry + 0x10);
+
+            if factory != 0 && name_address != 0 {
+                let name = self.read_string(name_address);
+                if name.starts_with(interface_name) {
+                    if let Some(instance) = self.get_factory_instance(factory) {
+                        return Some(instance);
+                    }
+                    utils::warn!("found interface registration {name}, but could not resolve its factory instance");
+                    return None;
+                }
+            }
+            entry = next;
+        }
+
+        utils::warn!("interface {interface_name} not found");
+        None
+    }
+
+    fn get_factory_instance(&self, mut factory: usize) -> Option<usize> {
+        let mut code = self.read_vec(factory, 32);
+        if code.len() < 16 {
+            return None;
+        }
+
+        // Follow a direct E9 jump thunk if present.
+        if code.first() == Some(&0xE9) {
+            factory = self.get_relative_address(factory, 1, 5);
+            code = self.read_vec(factory, 32);
+        }
+
+        let start = if code.starts_with(&[0xF3, 0x0F, 0x1E, 0xFA]) {
+            4
+        } else {
+            0
+        };
+
+        for index in start..(start + 12).min(code.len().saturating_sub(8)) {
+            if code[index] != 0x48
+                || (code[index + 1] != 0x8B && code[index + 1] != 0x8D)
+                || code[index + 2] != 0x05
+            {
+                continue;
+            }
+            if code[index + 7] != 0xC3
+                && (index + 8 >= code.len() || code[index + 8] != 0xC3)
+            {
+                continue;
             }
 
-            interface_entry = self.read(interface_entry + 0x10);
+            let target = self.get_relative_address(factory + index, 3, 7);
+            if code[index + 1] == 0x8D {
+                return Some(target);
+            }
+            let instance: usize = self.read(target);
+            return (instance != 0).then_some(instance);
         }
 
         None
+    }
+
+    pub fn window_bounds(&self) -> Option<(IVec2, IVec2)> {
+        if self.pid <= 0 {
+            return None;
+        }
+
+        struct Search {
+            pid: u32,
+            best_area: i64,
+            bounds: Option<(IVec2, IVec2)>,
+        }
+
+        unsafe extern "system" fn visit_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let search = unsafe { &mut *(lparam as *mut Search) };
+            let mut pid = 0u32;
+            if unsafe { GetWindowThreadProcessId(hwnd, &mut pid) } == 0
+                || pid != search.pid
+                || unsafe { IsWindowVisible(hwnd) } == 0
+            {
+                return 1;
+            }
+
+            let mut rect = RECT::default();
+            if unsafe { GetClientRect(hwnd, &mut rect) } == 0 {
+                return 1;
+            }
+
+            let width = rect.right - rect.left;
+            let height = rect.bottom - rect.top;
+            if width <= 0 || height <= 0 {
+                return 1;
+            }
+
+            let mut origin = POINT { x: rect.left, y: rect.top };
+            if unsafe { ClientToScreen(hwnd, &mut origin) } == 0 {
+                return 1;
+            }
+
+            let area = i64::from(width) * i64::from(height);
+            if area > search.best_area {
+                search.best_area = area;
+                search.bounds = Some((
+                    IVec2::new(origin.x, origin.y),
+                    IVec2::new(width, height),
+                ));
+            }
+
+            1
+        }
+
+        let mut search = Search {
+            pid: self.pid as u32,
+            best_area: 0,
+            bounds: None,
+        };
+        unsafe {
+            EnumWindows(
+                Some(visit_window),
+                &mut search as *mut Search as LPARAM,
+            );
+        }
+        search.bounds
     }
 
     /// Resolve an exported symbol from a loaded PE image.
