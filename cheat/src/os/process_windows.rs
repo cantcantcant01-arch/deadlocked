@@ -467,12 +467,9 @@ impl Process {
 
     pub fn open(process_name: &str) -> Option<Process> {
         let pid = Self::get_pid(process_name)?;
-        let process = Process::new(pid);
-        if process.is_valid() {
-            Some(process)
-        } else {
-            None
-        }
+        // Keep the Process object even when OpenProcess is denied. The caller
+        // can then surface mem_error instead of silently treating CS2 as absent.
+        Some(Process::new(pid))
     }
 }
 
