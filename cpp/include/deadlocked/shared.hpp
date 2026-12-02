@@ -155,6 +155,8 @@ struct BoneTransform {
     Vec3 position{};
     Mat4 matrix{Mat4::identity()};
     float visibility{1.0F};
+
+    [[nodiscard]] static BoneTransform from_memory(const std::array<float, 8>& raw) noexcept;
 };
 
 enum class SoundType : std::uint8_t {

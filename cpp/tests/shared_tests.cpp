@@ -1,6 +1,7 @@
 #include "deadlocked/shared.hpp"
 #include "deadlocked/math.hpp"
 #include "deadlocked/config.hpp"
+#include "deadlocked/constants.hpp"
 
 #include <cassert>
 #include <cmath>
@@ -62,7 +63,21 @@ int main() {
     assert(screen && std::abs(screen->x - 400.5F) < 0.001F);
     assert(std::abs(screen->y - 300.5F) < 0.001F);
 
+    const auto transform = BoneTransform::from_memory({
+        10.0F, 20.0F, 30.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F
+    });
+    assert(transform.position.x == 10.0F);
+    assert(transform.matrix.values[0] == 1.0F);
+    assert(transform.matrix.values[5] == 1.0F);
+    assert(transform.matrix.values[10] == 1.0F);
+    assert(transform.matrix.values[12] == 10.0F);
+    assert(transform.matrix.values[13] == 20.0F);
+    assert(transform.matrix.values[14] == 30.0F);
+
     const Config config{};
+    assert(cs2::process_name == L"cs2.exe");
+    assert(cs2::libraries.size() == 7);
+    assert(cs2::default_fov == 90);
     assert(config.fps == 120);
     assert(config.font == Font::fira_sans);
     assert(config.player.enabled);

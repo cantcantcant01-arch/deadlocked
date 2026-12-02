@@ -1,6 +1,53 @@
 #include "deadlocked/shared.hpp"
 
+#include <cmath>
+#include <limits>
+
 namespace deadlocked {
+
+BoneTransform BoneTransform::from_memory(const std::array<float, 8>& raw) noexcept {
+    BoneTransform result;
+    result.position = {raw[0], raw[1], raw[2]};
+
+    float x = raw[4];
+    float y = raw[5];
+    float z = raw[6];
+    float w = raw[7];
+    const float norm = std::sqrt(x * x + y * y + z * z + w * w);
+    if (norm > std::numeric_limits<float>::epsilon()) {
+        x /= norm;
+        y /= norm;
+        z /= norm;
+        w /= norm;
+    } else {
+        x = 0.0F;
+        y = 0.0F;
+        z = 0.0F;
+        w = 1.0F;
+    }
+
+    const float x2 = x + x;
+    const float y2 = y + y;
+    const float z2 = z + z;
+    const float xx = x * x2;
+    const float xy = x * y2;
+    const float xz = x * z2;
+    const float yy = y * y2;
+    const float yz = y * z2;
+    const float zz = z * z2;
+    const float wx = w * x2;
+    const float wy = w * y2;
+    const float wz = w * z2;
+
+    result.matrix.values = {
+        1.0F - (yy + zz), xy + wz, xz - wy, 0.0F,
+        xy - wz, 1.0F - (xx + zz), yz + wx, 0.0F,
+        xz + wy, yz - wx, 1.0F - (xx + yy), 0.0F,
+        result.position.x, result.position.y, result.position.z, 1.0F
+    };
+    result.visibility = 1.0F;
+    return result;
+}
 
 bool is_playing(const Team team) noexcept {
     return team == Team::terrorist || team == Team::counter_terrorist;
