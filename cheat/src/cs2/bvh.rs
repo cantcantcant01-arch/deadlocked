@@ -10,7 +10,23 @@ use crate::{
 const MAX_VECTOR_ITEMS: usize = 2_000_000;
 const MAX_MESH_MATERIALS: usize = u8::MAX as usize + 1;
 const MAX_SURFACE_MATERIALS: usize = u16::MAX as usize + 1;
+#[cfg(target_os = "linux")]
 const SHAPE_DEFAULT_MATERIAL: usize = 0x20;
+#[cfg(windows)]
+const SHAPE_DEFAULT_MATERIAL: usize = 0x48;
+
+#[cfg(target_os = "linux")]
+const MESH_SHAPE_DATA: usize = 0xC0;
+#[cfg(windows)]
+const MESH_SHAPE_DATA: usize = 0xC8;
+#[cfg(target_os = "linux")]
+const HULL_SHAPE_DATA: usize = 0xB8;
+#[cfg(windows)]
+const HULL_SHAPE_DATA: usize = 0xC0;
+#[cfg(target_os = "linux")]
+const HULL_SHAPE_SCALE: usize = 0xB4;
+#[cfg(windows)]
+const HULL_SHAPE_SCALE: usize = 0xB8;
 const MESH_MATERIAL_COUNT: usize = 0xD0;
 const MESH_MATERIALS: usize = 0xD8;
 const MATERIAL_RECORD_SIZE: usize = 0x30;
@@ -143,10 +159,22 @@ fn process_shape(
     }
 
     let shape_id = triangles.len();
-    match rtti_name(cs2, shape).as_str() {
+    let name = rtti_name(cs2, shape);
+    #[cfg(target_os = "linux")]
+    match name.as_str() {
         "12CRnMeshShape" => process_mesh(cs2, shape, resolver, shape_id, triangles),
         "12CRnHullShape" => process_hull(cs2, shape, resolver, shape_id, triangles),
         _ => {}
+    }
+
+    #[cfg(windows)]
+    {
+        // MSVC RTTI uses decorated names, unlike the Itanium names on Linux.
+        if name.contains("CRnMeshShape") {
+            process_mesh(cs2, shape, resolver, shape_id, triangles);
+        } else if name.contains("CRnHullShape") {
+            process_hull(cs2, shape, resolver, shape_id, triangles);
+        }
     }
 }
 
@@ -157,7 +185,7 @@ fn process_mesh(
     shape_id: usize,
     triangles: &mut Vec<Triangle>,
 ) {
-    let mesh: usize = cs2.process.read(shape + 0xC0);
+    let mesh: usize = cs2.process.read(shape + MESH_SHAPE_DATA);
     if mesh == 0 {
         return;
     }
@@ -220,11 +248,11 @@ fn process_hull(
     shape_id: usize,
     triangles: &mut Vec<Triangle>,
 ) {
-    let hull: usize = cs2.process.read(shape + 0xB8);
+    let hull: usize = cs2.process.read(shape + HULL_SHAPE_DATA);
     if hull == 0 {
         return;
     }
-    let raw_scale: f32 = cs2.process.read(shape + 0xB4);
+    let raw_scale: f32 = cs2.process.read(shape + HULL_SHAPE_SCALE);
     let scale = if raw_scale.is_finite() && raw_scale > 0.0 {
         raw_scale
     } else {
@@ -347,15 +375,48 @@ fn rtti_name(cs2: &CS2, object: usize) -> String {
     if vtable == 0 {
         return String::new();
     }
-    let rtti: usize = cs2.process.read(vtable - 0x08);
-    if rtti == 0 {
-        return String::new();
+
+    #[cfg(target_os = "linux")]
+    {
+        let rtti: usize = cs2.process.read(vtable - 0x08);
+        if rtti == 0 {
+            return String::new();
+        }
+        let name: usize = cs2.process.read(rtti + 0x08);
+        if name == 0 {
+            return String::new();
+        }
+        cs2.process.read_string(name)
     }
-    let name: usize = cs2.process.read(rtti + 0x08);
-    if name == 0 {
-        return String::new();
+
+    #[cfg(windows)]
+    {
+        // MSVC's x64 vtable[-1] points to a CompleteObjectLocator. Its
+        // TypeDescriptor field is a 32-bit RVA relative to vphysics2.dll.
+        let complete_object_locator: usize = cs2.process.read(vtable - 0x08);
+        if complete_object_locator == 0 {
+            return String::new();
+        }
+
+        let type_descriptor_rva: u32 =
+            cs2.process.read(complete_object_locator + 0x0C);
+        if type_descriptor_rva == 0 {
+            return String::new();
+        }
+
+        let type_descriptor = cs2
+            .offsets
+            .library
+            .physics
+            .checked_add(type_descriptor_rva as usize);
+        let Some(type_descriptor) = type_descriptor else {
+            return String::new();
+        };
+
+        // TypeDescriptor layout: two pointer-sized fields, then the decorated
+        // class name at +0x10 (the first character is read at +0x10).
+        cs2.process.read_string(type_descriptor + 0x10)
     }
-    cs2.process.read_string(name)
 }
 
 #[repr(C)]
