@@ -41,6 +41,15 @@ if(WIN32)
     else()
         target_compile_options(deadlocked_windows_platform PRIVATE -Wall -Wextra -Wpedantic)
     endif()
+
+    add_executable(deadlocked_desktop WIN32 src/windows_app.cpp)
+    target_link_libraries(deadlocked_desktop PRIVATE deadlocked_shared user32 gdi32)
+    target_compile_features(deadlocked_desktop PRIVATE cxx_std_20)
+    target_compile_definitions(deadlocked_desktop PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+
+    if(MSVC)
+        target_compile_options(deadlocked_desktop PRIVATE /W4 /permissive- /EHsc)
+    endif()
 endif()
 
 add_executable(deadlocked_cpp src/main.cpp)

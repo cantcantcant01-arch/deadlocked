@@ -28,6 +28,15 @@ jobs:
         run: cmake --build cpp/build --config Release --parallel
       - name: Run tests
         run: ctest --test-dir cpp/build -C Release --output-on-failure
+      - name: Upload Windows executables
+        uses: actions/upload-artifact@v4
+        with:
+          name: deadlocked-windows-development-build
+          path: |
+            cpp/build/Release/deadlocked_desktop.exe
+            cpp/build/Release/deadlocked_cpp.exe
+          if-no-files-found: error
+          retention-days: 7
 
   linux:
     name: Cross-platform core build and tests

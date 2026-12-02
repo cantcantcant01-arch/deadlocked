@@ -1,6 +1,6 @@
 # Deadlocked C++ port
 
-The native C++20 implementation is developed on this existing \`cpp-port\` branch. The
+The native C++20 implementation is developed on this existing `cpp-port` branch. The
 original Rust branches remain as reference implementations and have not been replaced.
 
 ## Implemented in C++ so far
@@ -15,6 +15,7 @@ original Rust branches remain as reference implementations and have not been rep
 - Native Windows keyboard/mouse polling, press-edge detection, wheel events, and SendInput
 - Initial player/entity cache and live game-data snapshot collection
 - First settings behaviors: ESP toggle, no-flash, FOV setting, smoke settings, and recoil control
+- Initial native Windows desktop shell (UI scaffold only)
 - CMake targets and initial shared-core tests
 - Windows and Linux CI workflow definition
 
@@ -22,15 +23,15 @@ original Rust branches remain as reference implementations and have not been rep
 
 - BVH/map parsing and collision/line-of-sight/penetration system
 - Remaining gameplay feature modules, including aim, trigger, and grenade alignment
-- Full overlay renderer and settings/configuration UI
+- Full in-game overlay renderer and settings/configuration UI
 - TOML configuration load/save and error reporting
 - Audio playback and bundled asset/font loading
 - Radar communication, update mechanism, and companion TCP/WebSocket server
 - End-to-end runtime validation against the current CS2 build
 
-**This is not yet a finished replacement for the Rust client.** The executable still needs to
-be wired to the complete Windows application/overlay. The ported game reader is not proof that
-current game signatures or live behavior work correctly.
+**This is not yet a finished replacement for the Rust client.** The Windows desktop executable
+is currently a standalone UI scaffold; it does not attach to CS2 or provide gameplay features.
+The ported game reader is not proof that current game signatures or live behavior work correctly.
 
 ## Build on Windows
 
@@ -38,24 +39,30 @@ Install Visual Studio with the **Desktop development with C++** workload and CMa
 
 From the repository root, open PowerShell and run:
 
-\`\`\`powershell
+```powershell
 cmake -S cpp -B cpp/build -A x64
 cmake --build cpp/build --config Release
 ctest --test-dir cpp/build -C Release --output-on-failure
-\`\`\`
+```
 
-The development executable is written to:
+The native Windows desktop shell is written to:
 
-\`\`\`text
+```text
+cpp\build\Release\deadlocked_desktop.exe
+```
+
+The console diagnostic executable is written to:
+
+```text
 cpp\build\Release\deadlocked_cpp.exe
-\`\`\`
+```
 
 To compile in read-only mode (disabling remote-process writes and recoil mouse movement):
 
-\`\`\`powershell
+```powershell
 cmake -S cpp -B cpp/build-readonly -A x64 -DDEADLOCKED_READ_ONLY=ON
 cmake --build cpp/build-readonly --config Release
-\`\`\`
+```
 
 No anti-cheat bypass, stealth feature, or kernel driver is included. Windows process access
 may be denied by the operating system or game protections; the code does not try to circumvent
