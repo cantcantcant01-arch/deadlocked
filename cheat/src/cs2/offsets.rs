@@ -3,7 +3,99 @@ use crate::{
     cs2::{CS2, schema::Schema},
 };
 
+#[cfg(target_os = "linux")]
+const LOCAL_PLAYER_SIGNATURE: &str = "48 83 3D ? ? ? ? 00 0F 95 C0 C3";
+#[cfg(windows)]
+const LOCAL_PLAYER_SIGNATURE: &str = "48 8B 05 ? ? ? ? 41 89 BE";
+
+#[cfg(target_os = "linux")]
+const VIEW_MATRIX_SIGNATURE: &str = "C6 83 ? ? 00 00 01 4C 8D 05";
+#[cfg(windows)]
+const VIEW_MATRIX_SIGNATURE: &str = "48 8D 0D ? ? ? ? 48 C1 E0 06";
+
+#[cfg(target_os = "linux")]
+const GLOBAL_VARS_SIGNATURE: &str = "48 8D 05 ? ? ? ? 45 31 E4 48 8B 00 44 8B 40 10";
+#[cfg(windows)]
+const GLOBAL_VARS_SIGNATURE: &str = "48 89 15 ? ? ? ? 48 89 42";
+
 macro_rules! field_stmt {
+    ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, windows_input ()) => {{
+        #[cfg(target_os = "linux")]
+        {
+            let Some(address) = $proc.get_interface_offset($off.library.input, "InputSystemVersion0") else {
+                utils::warn!("could not find input system interface offset");
+                return None;
+            };
+            $off.$field.$fdef = address;
+        }
+        #[cfg(windows)]
+        {
+            // Windows hotkeys are polled with GetAsyncKeyState.
+            $off.$field.$fdef = 0;
+        }
+    }};
+    ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, windows_button_state ()) => {{
+        #[cfg(target_os = "linux")]
+        {
+            $off.$field.$fdef = $proc
+                .read::<u32>($proc.get_interface_function($off.interface.input, 19) + 0x14)
+                as usize;
+        }
+        #[cfg(windows)]
+        {
+            $off.$field.$fdef = 0;
+        }
+    }};
+    ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, windows_window ()) => {{
+        #[cfg(target_os = "linux")]
+        {
+            let Some(window) = $proc.get_module_export($off.library.sdl, "SDL_GetKeyboardFocus") else {
+                utils::warn!("could not find SDL_GetKeyboardFocus offset");
+                return None;
+            };
+            let window = $proc.get_relative_address(window, 0x02, 0x06);
+            let window = $proc.read(window);
+            $off.$field.$fdef = $proc.get_relative_address(window, 0x03, 0x07);
+        }
+        #[cfg(windows)]
+        {
+            // Window position and dimensions are queried from Win32 APIs.
+            $off.$field.$fdef = 0;
+        }
+    }};
+    ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, optional_scan_ptr ($sig:expr, $lib:ident, rel($a:literal, $b:literal))) => {{
+        #[cfg(target_os = "linux")]
+        {
+            let Some(address) = $proc.scan($sig, $off.library.$lib) else {
+                utils::warn!(concat!("could not find optional '", stringify!($fdef), "' offset"));
+                $off.$field.$fdef = 0;
+                return None;
+            };
+            let address = $proc.get_relative_address(address, $a, $b);
+            $off.$field.$fdef = $proc.read(address);
+        }
+        #[cfg(windows)]
+        {
+            let _ = ($sig, $a, $b);
+            $off.$field.$fdef = 0;
+        }
+    }};
+    ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, optional_scan ($sig:expr, $lib:ident, rel($a:literal, $b:literal))) => {{
+        #[cfg(target_os = "linux")]
+        {
+            let Some(address) = $proc.scan($sig, $off.library.$lib) else {
+                utils::warn!(concat!("could not find optional '", stringify!($fdef), "' offset"));
+                $off.$field.$fdef = 0;
+                return None;
+            };
+            $off.$field.$fdef = $proc.get_relative_address(address, $a, $b);
+        }
+        #[cfg(windows)]
+        {
+            let _ = ($sig, $a, $b);
+            $off.$field.$fdef = 0;
+        }
+    }};
     ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, lib ($lib:ident)) => {{
         $off.$field.$fdef = $proc.module_base_address(cs2::$lib)?;
     }};
@@ -29,21 +121,21 @@ macro_rules! field_stmt {
         };
         $off.$field.$fdef = $fdef;
     }};
-    ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, scan ($sig:literal, $lib:ident, rel($a:literal, $b:literal))) => {{
+    ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, scan ($sig:expr, $lib:ident, rel($a:literal, $b:literal))) => {{
         let Some($fdef) = $proc.scan($sig, $off.library.$lib) else {
             utils::warn!(concat!("could not find '", stringify!($fdef), "' offset"));
             return None;
         };
         $off.$field.$fdef = $proc.get_relative_address($fdef, $a, $b);
     }};
-    ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, scan ($sig:literal, $lib:ident, rel($a:literal, $b:literal, $c:literal))) => {{
+    ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, scan ($sig:expr, $lib:ident, rel($a:literal, $b:literal, $c:literal))) => {{
         let Some($fdef) = $proc.scan($sig, $off.library.$lib) else {
             utils::warn!(concat!("could not find '", stringify!($fdef), "' offset"));
             return None;
         };
         $off.$field.$fdef = $proc.get_relative_address($fdef + $a, $b, $c);
     }};
-    ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, scan_ptr ($sig:literal, $lib:ident, rel($a:literal, $b:literal))) => {{
+    ($proc:ident, $off:ident, $client:ident, $physics:ident, $field:ident, $fdef:ident, scan_ptr ($sig:expr, $lib:ident, rel($a:literal, $b:literal))) => {{
         let Some($fdef) = $proc.scan($sig, $off.library.$lib) else {
             utils::warn!(concat!("could not find '", stringify!($fdef), "' offset"));
             return None;
@@ -172,18 +264,18 @@ schema! {
         resource: interface(engine, "GameResourceServiceClientV0"),
         entity: deref(resource, 0x50, 0x10),
         cvar: interface(tier0, "VEngineCvar0"),
-        input: interface(input, "InputSystemVersion0"),
+        input: windows_input(),
     }
 
     direct: DirectOffsets {
-        local_player: scan("48 83 3D ? ? ? ? 00 0F 95 C0 C3", client, rel(0x03, 0x08)),
-        button_state: interface_fn(interface, input, 19, 0x14),
-        view_matrix: scan("C6 83 ? ? 00 00 01 4C 8D 05", client, rel(0x0A, 0x00, 0x04)),
-        sdl_window: module_export(sdl, "SDL_GetKeyboardFocus", rel(0x02, 0x06, 0x03, 0x07)),
-        global_vars: scan("48 8D 05 ? ? ? ? 45 31 E4 48 8B 00 44 8B 40 10", client, rel(0x03, 0x07)),
-        vphys_world: scan_ptr("4c 8d 35 ? ? ? ? 49 8b 3e e8 ? ? ? ? 48 89 c2", client, rel(3, 7)),
-        surface_properties: scan_ptr("48 8B 1D ? ? ? ? 48 85 DB 74 33 81 7B 34 ? ? ? ? 48 8D 05", client, rel(3, 7)),
-        build_date: scan("4c 89 e6 e8 ? ? ? ? 48 8d 35 ? ? ? ? 48 8d 3d", engine, rel(11, 15)),
+        local_player: scan(LOCAL_PLAYER_SIGNATURE, client, rel(0x03, 0x08)),
+        button_state: windows_button_state(),
+        view_matrix: scan(VIEW_MATRIX_SIGNATURE, client, rel(0x03, 0x07)),
+        sdl_window: windows_window(),
+        global_vars: scan(GLOBAL_VARS_SIGNATURE, client, rel(0x03, 0x07)),
+        vphys_world: optional_scan_ptr("4c 8d 35 ? ? ? ? 49 8b 3e e8 ? ? ? ? 48 89 c2", client, rel(3, 7)),
+        surface_properties: optional_scan_ptr("48 8B 1D ? ? ? ? 48 85 DB 74 33 81 7B 34 ? ? ? ? 48 8D 05", client, rel(3, 7)),
+        build_date: optional_scan("4c 89 e6 e8 ? ? ? ? 48 8d 35 ? ? ? ? 48 8d 3d", engine, rel(11, 15)),
     }
 
     convar: ConvarOffsets {
