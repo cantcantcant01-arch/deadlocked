@@ -100,17 +100,28 @@ Mat4 BaseEntity::collision_transform(const GameReader& game) const {
 std::optional<std::uintptr_t> Player::client_entity(
     const GameReader& game, const std::size_t index
 ) {
+    constexpr std::size_t maximum_entities = 64 * 512;
+    if (index >= maximum_entities || game.offsets_.interface.entity == 0) {
+        return std::nullopt;
+    }
+
     const auto bucket_index = index >> 9;
     const auto index_in_bucket = index & 0x1FF;
-    const auto bucket = game.process_.read<std::uintptr_t>(
-        game.offsets_.interface.entity + sizeof(std::uintptr_t) * bucket_index
-    );
-    if (bucket == 0) return std::nullopt;
+    const auto bucket_address = game.offsets_.interface.entity +
+        sizeof(std::uintptr_t) * bucket_index;
+    const auto bucket = game.process_.try_read<std::uintptr_t>(bucket_address);
+    if (!bucket || *bucket == 0) return std::nullopt;
 
-    const auto identity = bucket + game.offsets_.entity_identity.size * index_in_bucket;
-    const auto entity = game.process_.read<std::uintptr_t>(identity);
-    if (entity == 0) return std::nullopt;
-    return entity;
+    const auto identity_size = game.offsets_.entity_identity.size;
+    if (identity_size < 0x18 || identity_size > 0x1000 ||
+        index_in_bucket > (std::numeric_limits<std::uintptr_t>::max() - *bucket) / identity_size) {
+        return std::nullopt;
+    }
+
+    const auto identity = *bucket + identity_size * index_in_bucket;
+    const auto entity = game.process_.try_read<std::uintptr_t>(identity);
+    if (!entity || *entity == 0) return std::nullopt;
+    return *entity;
 }
 
 std::optional<std::uintptr_t> Player::entity_from_handle(
@@ -122,19 +133,20 @@ std::optional<std::uintptr_t> Player::entity_from_handle(
 }
 
 std::optional<Player> Player::local(const GameReader& game) {
-    const auto controller = game.process_.read<std::uintptr_t>(game.offsets_.direct.local_player);
-    if (controller == 0) return std::nullopt;
-    return from_controller(controller, game);
+    const auto controller = game.process_.try_read<std::uintptr_t>(game.offsets_.direct.local_player);
+    if (!controller || *controller == 0) return std::nullopt;
+    return from_controller(*controller, game);
 }
 
 std::optional<Player> Player::from_controller(
     const std::uintptr_t controller, const GameReader& game
 ) {
     if (controller == 0) return std::nullopt;
-    const auto handle = game.process_.read<std::int32_t>(
+    const auto handle = game.process_.try_read<std::int32_t>(
         controller + game.offsets_.controller.pawn
     );
-    const auto pawn = entity_from_handle(game, handle);
+    if (!handle) return std::nullopt;
+    const auto pawn = entity_from_handle(game, *handle);
     if (!pawn) return std::nullopt;
     return Player(controller, *pawn);
 }
@@ -512,13 +524,33 @@ bool GameReader::setup() {
     memory_error_.clear();
 
     auto process = Process::open(cs2::process_name, false);
-    if (!process) return false;
+    if (!process) {
+        memory_error_ = L"CS2 is not running.";
+        return false;
+    }
+
     process_ = std::move(*process);
     memory_error_ = process_.error();
-    if (!process_.valid()) return false;
+    if (!process_.valid()) {
+        if (memory_error_.empty()) {
+            memory_error_ = L"Windows could not open the CS2 process for reading.";
+        }
+        process_ = Process{};
+        return false;
+    }
 
     const auto offsets = Offsets::find(process_);
     if (!offsets) {
+        memory_error_ =
+            L"Could not resolve CS2 modules, signatures, interfaces, or schema fields. "
+            L"They may have changed in a game update.";
+        process_ = Process{};
+        return false;
+    }
+
+    if (offsets->interface.entity == 0 || offsets->direct.local_player == 0 ||
+        offsets->entity_identity.size < 0x18 || offsets->entity_identity.size > 0x1000) {
+        memory_error_ = L"CS2 returned incomplete or invalid entity-list offsets.";
         process_ = Process{};
         return false;
     }
@@ -544,11 +576,13 @@ void GameReader::cache_entities() {
     const auto local = Player::local(*this);
     if (!local) return;
 
-    const auto handle = process_.read<std::int32_t>(
+    const auto handle = process_.try_read<std::int32_t>(
         local->controller() + offsets_.controller.pawn
     );
+    if (!handle) return;
+
     local_pawn_index_ = static_cast<std::size_t>(
-        static_cast<std::uint32_t>(handle) & 0x7FFFU
+        static_cast<std::uint32_t>(*handle) & 0x7FFFU
     );
     if (local_pawn_index_ > 0) --local_pawn_index_;
 
@@ -570,20 +604,23 @@ void GameReader::get_entities_in_bucket(
     const std::uintptr_t bucket_pointer,
     const Player& local_player
 ) {
-    if (bucket_pointer == 0 || (bucket_pointer >> 48U) != 0) return;
+    if (bucket_index >= 64 || bucket_pointer < 0x10000 ||
+        (bucket_pointer >> 48U) != 0) {
+        return;
+    }
 
     const auto identity_size = offsets_.entity_identity.size;
     if (identity_size < 0x18 || identity_size > 0x1000) return;
 
     constexpr std::size_t identities_per_bucket = 512;
-    const auto bucket = process_.read_bytes(
-        bucket_pointer, identities_per_bucket * identity_size
-    );
+    const auto bucket_size = identities_per_bucket * identity_size;
+    const auto bucket = process_.read_bytes(bucket_pointer, bucket_size);
+    if (bucket.size() != bucket_size) return;
 
     for (std::size_t index_in_bucket = 0; index_in_bucket < identities_per_bucket; ++index_in_bucket) {
         const auto identity_offset = index_in_bucket * identity_size;
         const auto entity = read_buffer_value<std::uintptr_t>(bucket, identity_offset);
-        if (entity == 0) continue;
+        if (entity < 0x10000 || (entity >> 48U) != 0) continue;
 
         const auto handle = read_buffer_value<std::uint32_t>(bucket, identity_offset + 0x10);
         const auto handle_index = handle & 0x7FFFU;
@@ -592,12 +629,14 @@ void GameReader::get_entities_in_bucket(
         );
         if (entity_index != handle_index) continue;
 
-        const auto vtable = process_.read<std::uintptr_t>(entity);
-        if (vtable < 0x08) continue;
-        const auto rtti = process_.read<std::uintptr_t>(vtable - 0x08);
-        if (rtti == 0) continue;
-        const auto name_pointer = process_.read<std::uintptr_t>(rtti + 0x08);
-        const auto class_name = process_.read_string(name_pointer);
+        const auto vtable = process_.try_read<std::uintptr_t>(entity);
+        if (!vtable || *vtable < 0x10000 || (*vtable >> 48U) != 0) continue;
+        const auto rtti = process_.try_read<std::uintptr_t>(*vtable - 0x08);
+        if (!rtti || *rtti < 0x10000 || (*rtti >> 48U) != 0) continue;
+        const auto name_pointer = process_.try_read<std::uintptr_t>(*rtti + 0x08);
+        if (!name_pointer || *name_pointer < 0x10000 || (*name_pointer >> 48U) != 0) continue;
+        const auto class_name = process_.read_string(*name_pointer);
+        if (class_name.empty()) continue;
 
         if (class_name == cs2::class_names::player_controller) {
             auto player = Player::from_controller(entity, *this);
@@ -632,11 +671,17 @@ void GameReader::get_entities_in_bucket(
         } else if (class_name == cs2::class_names::chicken) {
             entities_.push_back({CachedEntity::Kind::chicken, entity, Weapon::none});
         } else {
-            const auto entity_identity = process_.read<std::uintptr_t>(entity + 0x10);
-            if (entity_identity == 0) continue;
-            const auto identity_name = process_.read<std::uintptr_t>(entity_identity + 0x20);
-            if (identity_name == 0) continue;
-            const auto name = process_.read_string(identity_name);
+            const auto entity_identity = process_.try_read<std::uintptr_t>(entity + 0x10);
+            if (!entity_identity || *entity_identity < 0x10000 ||
+                (*entity_identity >> 48U) != 0) {
+                continue;
+            }
+            const auto identity_name = process_.try_read<std::uintptr_t>(*entity_identity + 0x20);
+            if (!identity_name || *identity_name < 0x10000 ||
+                (*identity_name >> 48U) != 0) {
+                continue;
+            }
+            const auto name = process_.read_string(*identity_name);
             if (!name.starts_with("weapon_")) continue;
 
             const auto owner = process_.read<std::int32_t>(
