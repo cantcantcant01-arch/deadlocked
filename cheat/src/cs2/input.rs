@@ -31,6 +31,16 @@ fn windows_now_ms() -> u64 {
 }
 
 #[cfg(windows)]
+fn fresh_wheel_bits(wheel_event: u64, now_ms: u64) -> u64 {
+    let event_time = wheel_event >> 2;
+    if now_ms.saturating_sub(event_time) <= WHEEL_EVENT_TTL_MS {
+        wheel_event & 0b11
+    } else {
+        0
+    }
+}
+
+#[cfg(windows)]
 pub(crate) fn record_mouse_wheel(delta: winit::event::MouseScrollDelta) {
     let vertical = match delta {
         winit::event::MouseScrollDelta::LineDelta(_, y) => y as f64,
@@ -130,12 +140,7 @@ fn windows_key_state() -> Vec<u8> {
     // Windows reports wheel movement as an event, not a held key state.
     // Consume the raw wheel event collected by the Winit device-event handler.
     let wheel_event = WINDOWS_MOUSE_WHEEL_STATE.swap(0, Ordering::AcqRel);
-    let event_time = wheel_event >> 2;
-    let wheel_state = if windows_now_ms().saturating_sub(event_time) <= WHEEL_EVENT_TTL_MS {
-        wheel_event & 0b11
-    } else {
-        0
-    };
+    let wheel_state = fresh_wheel_bits(wheel_event, windows_now_ms());
     for (key, bit) in [
         (KeyCode::MouseWheelUp, WHEEL_UP_BIT),
         (KeyCode::MouseWheelDown, WHEEL_DOWN_BIT),
@@ -214,4 +219,37 @@ fn windows_virtual_key(key: KeyCode) -> Option<i32> {
         | KeyCode::Y
         | KeyCode::Z => unreachable!("alphanumeric keys were handled above"),
     })
+}
+
+
+#[cfg(all(test, windows))]
+mod windows_wheel_tests {
+    use super::{fresh_wheel_bits, WHEEL_DOWN_BIT, WHEEL_EVENT_TTL_MS, WHEEL_UP_BIT};
+
+    #[test]
+    fn recent_wheel_event_is_preserved() {
+        let event_time = 1_000;
+        let event = (event_time << 2) | WHEEL_UP_BIT;
+        assert_eq!(fresh_wheel_bits(event, event_time + 100), WHEEL_UP_BIT);
+    }
+
+    #[test]
+    fn expired_wheel_event_is_ignored() {
+        let event_time = 1_000;
+        let event = (event_time << 2) | WHEEL_DOWN_BIT;
+        assert_eq!(
+            fresh_wheel_bits(event, event_time + WHEEL_EVENT_TTL_MS + 1),
+            0
+        );
+    }
+
+    #[test]
+    fn rapid_opposite_wheel_directions_are_preserved_together() {
+        let event_time = 1_000;
+        let event = (event_time << 2) | WHEEL_UP_BIT | WHEEL_DOWN_BIT;
+        assert_eq!(
+            fresh_wheel_bits(event, event_time + 1),
+            WHEEL_UP_BIT | WHEEL_DOWN_BIT
+        );
+    }
 }
