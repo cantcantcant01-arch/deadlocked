@@ -841,16 +841,6 @@ void GameReader::apply_config(const Config& config) {
             }
         }
 
-        const auto weapon_entry = config.aim.weapons.find(local->weapon());
-        const RcsConfig& selected_rcs =
-            weapon_entry != config.aim.weapons.end() && weapon_entry->second.rcs.enable_override
-                ? weapon_entry->second.rcs
-                : config.aim.global.rcs;
-#ifndef DEADLOCKED_READ_ONLY
-        apply_recoil(selected_rcs, *local);
-#else
-        (void)selected_rcs;
-#endif
     }
 
     for (const auto& entity : entities_) {
@@ -874,6 +864,334 @@ void GameReader::apply_config(const Config& config) {
             const auto current = process_.read<std::array<float, 3>>(address);
             if (current != wanted) (void)process_.write(address, wanted);
         }
+    }
+}
+
+
+const AimbotConfig& GameReader::selected_aimbot_config(
+    const Config& config, const Weapon weapon
+) const {
+    const auto found = config.aim.weapons.find(weapon);
+    if (found != config.aim.weapons.end() && found->second.aimbot.enable_override) {
+        return found->second.aimbot;
+    }
+    return config.aim.global.aimbot;
+}
+
+const RcsConfig& GameReader::selected_rcs_config(
+    const Config& config, const Weapon weapon
+) const {
+    const auto found = config.aim.weapons.find(weapon);
+    if (found != config.aim.weapons.end() && found->second.rcs.enable_override) {
+        return found->second.rcs;
+    }
+    return config.aim.global.rcs;
+}
+
+const TriggerbotConfig& GameReader::selected_triggerbot_config(
+    const Config& config, const Weapon weapon
+) const {
+    const auto found = config.aim.weapons.find(weapon);
+    if (found != config.aim.weapons.end() && found->second.triggerbot.enable_override) {
+        return found->second.triggerbot;
+    }
+    return config.aim.global.triggerbot;
+}
+
+bool GameReader::check_hotkey(const KeyMode mode, const KeyCode key, bool& active) const {
+    if (mode == KeyMode::hold) return input_.is_pressed(key);
+    if (input_.just_pressed(key)) active = !active;
+    return active;
+}
+
+float GameReader::distance_scale(const float distance) const noexcept {
+    return distance > 500.0F ? 1.0F : 5.0F - (distance / 125.0F);
+}
+
+bool GameReader::target_is_enemy(const Player& local_player, const Player& target) const {
+    return target.valid(*this) &&
+        (is_ffa() || target.pawn().team(*this) != local_player.pawn().team(*this));
+}
+
+bool GameReader::find_target(const Config& config, const Player& local_player) {
+    const auto& settings = selected_aimbot_config(config, local_player.weapon(*this));
+    if (!is_playing(local_player.pawn().team(*this))) {
+        target_.reset();
+        return false;
+    }
+
+    const auto weapon_type = local_player.weapon_class(*this);
+    const auto shots = local_player.shots_fired(*this);
+    Vec2 punch = local_player.aim_punch(*this);
+    punch.x *= 2.0F;
+    punch.y *= 2.0F;
+    if (weapon_type == WeaponClass::sniper) {
+        punch = {};
+    } else if (punch.x == 0.0F && punch.y == 0.0F && shots > 1) {
+        punch = target_.previous_aim_punch;
+    }
+    target_.previous_aim_punch = punch;
+
+    if (settings.bones.empty() || players_.empty()) {
+        target_.reset();
+        target_.previous_aim_punch = punch;
+        return false;
+    }
+
+    const auto view_angles = local_player.view_angles(*this);
+    const auto eye_position = local_player.eye_position(*this);
+    const bool ffa = is_ffa();
+
+    std::optional<Player> best_player;
+    Vec2 best_angle{};
+    float best_fov = std::numeric_limits<float>::max();
+    float best_distance = std::numeric_limits<float>::max();
+    std::size_t best_bone = 0;
+
+    for (const auto& player : players_) {
+        if (!player.valid(*this) ||
+            (!ffa && !settings.target_friendlies &&
+             player.pawn().team(*this) == local_player.pawn().team(*this))) {
+            continue;
+        }
+
+        const auto velocity = player.pawn().velocity(*this);
+        for (const auto bone : settings.bones) {
+            const auto bone_index = static_cast<std::size_t>(bone);
+            auto bone_position = player.bone_position(*this, bone_index);
+            const float prediction = std::clamp(settings.prediction_time, 0.0F, 0.25F);
+            bone_position.x += velocity.x * prediction;
+            bone_position.y += velocity.y * prediction;
+            bone_position.z += velocity.z * prediction;
+
+            // The Rust client uses BVH line-of-sight when available and spotted-state
+            // data otherwise. The C++ BVH port is still pending, so use the same
+            // spotted-state fallback for now.
+            if (settings.visibility_check && !player.visible(*this, local_player)) {
+                continue;
+            }
+
+            const Vec3 direction{
+                bone_position.x - eye_position.x,
+                bone_position.y - eye_position.y,
+                bone_position.z - eye_position.z
+            };
+            const float distance = std::sqrt(
+                direction.x * direction.x + direction.y * direction.y + direction.z * direction.z
+            );
+            if (distance <= 0.001F) continue;
+
+            const float inverse_length = 1.0F / distance;
+            const Vec3 normalized{
+                direction.x * inverse_length,
+                direction.y * inverse_length,
+                direction.z * inverse_length
+            };
+            const auto raw_angle = math::angles_from_vector(normalized);
+            Vec2 aim_angle{
+                raw_angle.x - punch.x,
+                raw_angle.y - punch.y
+            };
+            math::clamp_angles(aim_angle);
+
+            const float fov = math::angles_to_fov(view_angles, aim_angle);
+            const float fov_limit = settings.fov *
+                (settings.distance_adjusted_fov ? distance_scale(distance) : 1.0F);
+            if (!std::isfinite(fov) || fov > fov_limit) continue;
+
+            const bool better = settings.targeting_mode == TargetingMode::fov
+                ? fov < best_fov
+                : distance < best_distance;
+            if (better) {
+                best_player = player;
+                best_angle = aim_angle;
+                best_fov = fov;
+                best_distance = distance;
+                best_bone = bone_index;
+            }
+        }
+    }
+
+    target_.reset();
+    target_.previous_aim_punch = punch;
+    if (best_player) {
+        target_.player = *best_player;
+        target_.angle = best_angle;
+        target_.distance = best_distance;
+        target_.bone_index = best_bone;
+        return true;
+    }
+    return false;
+}
+
+bool GameReader::update_aimbot(const Config& config, const Player& local_player) {
+    const auto& settings = selected_aimbot_config(config, local_player.weapon(*this));
+    if (!settings.enabled) {
+        aim_.inertia = {};
+        return false;
+    }
+
+    if (!check_hotkey(settings.mode, config.aim.aimbot_hotkey, aim_.active)) {
+        aim_.inertia = {};
+        return false;
+    }
+
+    if (!target_.player || !target_.player->valid(*this)) return false;
+
+    const auto weapon_type = local_player.weapon_class(*this);
+    if (weapon_type == WeaponClass::unknown ||
+        weapon_type == WeaponClass::knife ||
+        weapon_type == WeaponClass::grenade) {
+        return false;
+    }
+
+    if (settings.flash_check && local_player.flashed(*this)) return false;
+    if (local_player.shots_fired(*this) < settings.start_bullet) return false;
+
+    const auto view_angles = local_player.view_angles(*this);
+    Vec2 aim_angles{
+        view_angles.x - target_.angle.x,
+        view_angles.y - target_.angle.y
+    };
+    if (aim_angles.y < -180.0F) aim_angles.y += 360.0F;
+    math::clamp_angles(aim_angles);
+
+    const float sensitivity = process_.read<float>(offsets_.convar.sensitivity + 0x58) *
+        local_player.fov_multiplier(*this);
+    if (!std::isfinite(sensitivity) || sensitivity <= std::numeric_limits<float>::epsilon()) {
+        aim_.inertia = {};
+        return false;
+    }
+
+    const float smooth = std::clamp(settings.smooth + 1.0F, 1.0F, 20.0F);
+    const Vec2 desired{
+        (aim_angles.y / sensitivity * 45.45F) / smooth,
+        (-aim_angles.x / sensitivity * 45.45F) / smooth
+    };
+    const float alpha = 1.0F - std::clamp(settings.inertia, 0.0F, 1.0F) * 0.5F;
+    aim_.inertia.x += (desired.x - aim_.inertia.x) * alpha;
+    aim_.inertia.y += (desired.y - aim_.inertia.y) * alpha;
+
+#ifndef DEADLOCKED_READ_ONLY
+    (void)MouseInput::move_relative(
+        static_cast<int>(aim_.inertia.x),
+        static_cast<int>(aim_.inertia.y)
+    );
+#endif
+    recoil_.previous = local_player.aim_punch(*this);
+    return true;
+}
+
+void GameReader::cancel_triggerbot() noexcept {
+    if (trigger_.mouse_down) (void)MouseInput::left_release();
+    trigger_.shot_start.reset();
+    trigger_.shot_end.reset();
+    trigger_.target_pawn = 0;
+    trigger_.mouse_down = false;
+    trigger_.shot_duration = std::chrono::milliseconds::zero();
+}
+
+void GameReader::update_triggerbot(const Config& config, const Player& local_player) {
+    const auto& settings = selected_triggerbot_config(config, local_player.weapon(*this));
+    if (!settings.enabled ||
+        !check_hotkey(settings.mode, config.aim.triggerbot_hotkey, trigger_.active)) {
+        if (!settings.enabled) trigger_.active = false;
+        cancel_triggerbot();
+        return;
+    }
+
+    if (!local_player.valid(*this) ||
+        (settings.flash_check && local_player.flashed(*this)) ||
+        (settings.scope_check &&
+            local_player.weapon_class(*this) == WeaponClass::sniper &&
+            !local_player.scoped(*this)) ||
+        (settings.velocity_check &&
+            [&] {
+                const auto v = local_player.pawn().velocity(*this);
+                return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z) >
+                    settings.velocity_threshold;
+            }()) ||
+        local_player.clip_ammo(*this) <= 0) {
+        cancel_triggerbot();
+        return;
+    }
+
+    std::optional<Player> target;
+    const auto crosshair_index = process_.read<std::int32_t>(
+        local_player.pawn().address() + offsets_.pawn.crosshair_entity
+    );
+    if (crosshair_index != -1 && crosshair_index >= 0) {
+        const auto entity = Player::client_entity(*this, static_cast<std::size_t>(crosshair_index));
+        if (entity) {
+            Player candidate(0, *entity);
+            if (target_is_enemy(local_player, candidate)) target = candidate;
+        }
+    }
+
+    if (!target) {
+        cancel_triggerbot();
+        return;
+    }
+
+    if (settings.head_only) {
+        const auto head = target->bone_position(*this, static_cast<std::size_t>(Bones::head));
+        const auto eye = local_player.eye_position(*this);
+        const Vec3 direction{head.x-eye.x,head.y-eye.y,head.z-eye.z};
+        const float distance = std::sqrt(
+            direction.x*direction.x + direction.y*direction.y + direction.z*direction.z
+        );
+        if (distance <= 0.001F) {
+            cancel_triggerbot();
+            return;
+        }
+        const float inverse = 1.0F / distance;
+        const Vec3 normalized{direction.x*inverse,direction.y*inverse,direction.z*inverse};
+        const auto target_angle = math::angles_from_vector(normalized);
+        const float fov = math::angles_to_fov(local_player.view_angles(*this), target_angle);
+        const float head_radius_fov = 3.5F / distance * 100.0F;
+        if (fov > head_radius_fov) {
+            cancel_triggerbot();
+            return;
+        }
+    }
+
+    if (trigger_.target_pawn != 0 && trigger_.target_pawn != target->pawn().address()) {
+        cancel_triggerbot();
+    }
+    trigger_.target_pawn = target->pawn().address();
+    if (trigger_.shot_start || trigger_.shot_end) return;
+
+    const auto start = std::min(settings.delay_min, settings.delay_max);
+    const auto end = std::max(settings.delay_min, settings.delay_max);
+    const double mean = (static_cast<double>(start) + static_cast<double>(end)) * 0.5;
+    const double deviation = (static_cast<double>(end) - static_cast<double>(start)) * 0.5;
+    double sampled = mean;
+    if (deviation > 0.0) {
+        std::normal_distribution<double> normal(mean, deviation);
+        sampled = normal(trigger_.random);
+    }
+    const auto delay = std::chrono::milliseconds(
+        static_cast<std::int64_t>(std::max(0.0, sampled))
+    );
+    trigger_.shot_duration = std::chrono::milliseconds(settings.shot_duration);
+    trigger_.shot_start = std::chrono::steady_clock::now() + delay;
+}
+
+void GameReader::update_triggerbot_shoot() {
+    const auto now = std::chrono::steady_clock::now();
+    if (trigger_.shot_start && now >= *trigger_.shot_start) {
+#ifndef DEADLOCKED_READ_ONLY
+        (void)MouseInput::left_press();
+#endif
+        trigger_.mouse_down = true;
+        trigger_.shot_start.reset();
+        trigger_.shot_end = now + trigger_.shot_duration;
+    }
+
+    if (trigger_.shot_end && now >= *trigger_.shot_end) {
+        if (trigger_.mouse_down) (void)MouseInput::left_release();
+        trigger_.mouse_down = false;
+        trigger_.shot_end.reset();
     }
 }
 
@@ -935,6 +1253,19 @@ bool GameReader::update(Data& output, const Config& config) {
 
     const Player& observer = spectator ? *spectator : *local;
     const auto local_team = observer.pawn().team(*this);
+
+    const bool target_found = find_target(config, *local);
+    const bool aimbot_active = !spectator && update_aimbot(config, *local);
+    if (!aimbot_active) {
+        const auto& rcs = selected_rcs_config(config, local->weapon(*this));
+#ifndef DEADLOCKED_READ_ONLY
+        apply_recoil(rcs, *local);
+#endif
+    }
+    if (!spectator) update_triggerbot(config, *local);
+    else cancel_triggerbot();
+    update_triggerbot_shoot();
+    (void)target_found;
     update_counter(previous_hits_, local->total_hits(*this), output.hit_sequence);
     update_counter(previous_kills_, local->round_kills(*this), output.kill_sequence);
     const bool ffa = is_ffa();
@@ -965,9 +1296,11 @@ bool GameReader::update(Data& output, const Config& config) {
     output.map_name = current_map();
     output.map_build_date = build_identifier();
     output.bvh_available = false;
-    output.aimbot_active = false;
-    output.triggerbot_active = false;
-    output.grenade_align_active = false;
+    const auto& active_aim_settings = selected_aimbot_config(config, local->weapon(*this));
+    const auto& active_trigger_settings = selected_triggerbot_config(config, local->weapon(*this));
+    output.aimbot_active = active_aim_settings.mode == KeyMode::toggle && aim_.active;
+    output.triggerbot_active = active_trigger_settings.mode == KeyMode::toggle && trigger_.active;
+    output.grenade_align_active = input_.is_pressed(config.aim.grenade_align.hotkey);
     output.esp_active = config.player.enabled && esp_active_;
     output.view_matrix = process_.read<Mat4>(offsets_.direct.view_matrix);
     output.view_angles = local->view_angles(*this);

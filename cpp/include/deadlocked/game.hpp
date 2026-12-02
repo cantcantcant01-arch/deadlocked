@@ -12,6 +12,7 @@
 #include <deque>
 #include <unordered_map>
 #include <optional>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -137,10 +138,47 @@ private:
         std::deque<Vec2> acceleration_history;
         void reset_smoothing() { velocity = {}; acceleration_history.clear(); }
     };
+    struct AimState {
+        bool active{};
+        Vec2 inertia{};
+    };
+    struct TargetState {
+        std::optional<Player> player;
+        Vec2 angle{};
+        float distance{};
+        std::size_t bone_index{};
+        Vec2 previous_aim_punch{};
+        void reset() {
+            player.reset();
+            angle = {};
+            distance = 0.0F;
+            bone_index = 0;
+        }
+    };
+    struct TriggerState {
+        std::optional<std::chrono::steady_clock::time_point> shot_start;
+        std::optional<std::chrono::steady_clock::time_point> shot_end;
+        std::uintptr_t target_pawn{};
+        bool mouse_down{};
+        bool active{};
+        std::chrono::milliseconds shot_duration{};
+        std::mt19937 random{std::random_device{}()};
+    };
 
     void cache_entities();
     void apply_config(const Config& config);
     void apply_recoil(const RcsConfig& config, const Player& local_player);
+    [[nodiscard]] bool find_target(const Config& config, const Player& local_player);
+    [[nodiscard]] bool update_aimbot(const Config& config, const Player& local_player);
+    void update_triggerbot(const Config& config, const Player& local_player);
+    void update_triggerbot_shoot();
+    void cancel_triggerbot() noexcept;
+    [[nodiscard]] bool target_is_enemy(const Player& local_player, const Player& target) const;
+    [[nodiscard]] const AimbotConfig& selected_aimbot_config(const Config& config, Weapon weapon) const;
+    [[nodiscard]] const RcsConfig& selected_rcs_config(const Config& config, Weapon weapon) const;
+    [[nodiscard]] const TriggerbotConfig& selected_triggerbot_config(const Config& config, Weapon weapon) const;
+    [[nodiscard]] bool check_hotkey(KeyMode mode, KeyCode key, bool& active) const;
+    [[nodiscard]] float distance_scale(float distance) const noexcept;
     void get_entities_in_bucket(
         std::size_t bucket_index, std::uintptr_t bucket_pointer, const Player& local_player
     );
@@ -157,7 +195,10 @@ private:
     Process process_;
     InputState input_;
     RecoilState recoil_;
-    Offsets offsets_{};
+    AimState aim_;
+    TargetState target_;
+    TriggerState trigger_;
+    Offsets offsets_{}
     bool is_valid_{};
     bool esp_active_{true};
     std::wstring memory_error_;
