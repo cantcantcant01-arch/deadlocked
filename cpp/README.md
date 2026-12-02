@@ -1,22 +1,36 @@
 # Deadlocked C++ port
 
-This is a separate C++20 implementation track. The existing Rust implementation and its
-branches are intentionally left unchanged while the port is developed.
+This directory is the native C++20 implementation track. The Rust code is retained as
+the reference implementation; the C++ work is kept on the existing \`cpp-port\` branch.
 
 ## Current status
 
-Milestone 1 is the shared data/model layer:
+### Ported into C++ so far
 
-- Core vector and matrix value types
-- Team, weapon, weapon-class, and skeleton-bone definitions
-- Player, bomb, and entity data structures
-- Weapon index, name, icon, and class conversions
-- CMake build and basic regression tests
+- Shared player, bomb, entity, weapon, team, and skeleton data models
+- Weapon index/name/icon/class mappings
+- Core math, angle handling, world-to-screen projection, acceleration helpers, and ray geometry
+- Configuration data structures and defaults for aim, player display, HUD, text, radar, colors, keys, and fonts
+- Windows process discovery and documented Win32 process/module APIs
+- Windows module/export/interface lookup, pattern scanning, process memory read/write wrappers, and game-window bounds discovery
+- Native Windows mouse input wrapper using \`SendInput\`
+- CMake targets and initial regression tests
+- Windows and Linux CI workflow definition
 
-The Windows process layer, CS2 schema/offset discovery, game-state collection, feature
-logic, overlay, settings UI, audio, and server are **not yet ported**. This first milestone
-is not a working CS2 client and must not be treated as a finished replacement for the Rust
-program.
+### Not ported yet
+
+- CS2 schema discovery and current-game offset collection
+- Entity/player collection and live game-state update loop
+- Individual feature modules and their behavior
+- Full overlay renderer and settings UI
+- Audio playback and asset/font integration
+- Configuration file parsing and persistence
+- Radar client, updater, and companion TCP/WebSocket server
+- Complete Windows runtime validation against the game
+
+**This is not a finished or usable replacement for the Rust client yet.** The current executable
+is only a development entry point. Passing the shared-core tests does not demonstrate that the
+game integration works.
 
 ## Build on Windows
 
@@ -36,17 +50,14 @@ The initial executable is written to:
 cpp\build\Release\deadlocked_cpp.exe
 \`\`\`
 
-The test executable verifies the shared conversions only. Passing these tests does not
-verify game integration or runtime behavior.
+To compile the Windows platform wrapper without enabling writes to another process, configure
+with:
 
-## Porting order
+\`\`\`powershell
+cmake -S cpp -B cpp/build-readonly -A x64 -DDEADLOCKED_READ_ONLY=ON
+cmake --build cpp/build-readonly --config Release
+\`\`\`
 
-1. Shared types and protocol compatibility.
-2. Windows process and module abstraction.
-3. CS2 schema, offsets, entity collection, and game state.
-4. Feature modules and input handling.
-5. Overlay rendering and settings UI.
-6. Audio, update/config support, and the companion server.
-7. Windows CI and end-to-end validation.
-
-No anti-cheat bypass, stealth feature, or kernel driver is part of this port.
+No anti-cheat bypass, stealth feature, or kernel driver is part of this port. Windows process
+access can be denied by the operating system or game protections; this code does not attempt
+to circumvent those protections.
