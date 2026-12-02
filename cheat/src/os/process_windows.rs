@@ -334,44 +334,16 @@ impl Process {
 
     pub fn get_interface_offset(&self, base_address: usize, interface_name: &str) -> Option<usize> {
         let create_interface = self.get_module_export(base_address, "CreateInterface")?;
-        let mut entry_point = create_interface;
-        let mut code = self.read_vec(entry_point, 32);
 
-        // Follow a common relative-jump thunk before locating the global
-        // InterfaceReg list head.
-        if code.first() == Some(&0xE9) {
-            entry_point = self.get_relative_address(entry_point, 1, 5);
-            code = self.read_vec(entry_point, 32);
-        }
-        if code.len() < 16 {
-            return None;
-        }
-
-        let mut registry_head = 0usize;
-        for index in 0..12usize {
-            if index + 7 > code.len() {
-                break;
-            }
-            if (code[index] == 0x48 || code[index] == 0x4C)
-                && code[index + 1] == 0x8B
-                && code[index + 2] & 0xC7 == 0x05
-            {
-                let slot = self.get_relative_address(entry_point + index, 3, 7);
-                registry_head = self.read(slot);
-                if registry_head != 0 {
-                    break;
-                }
-            }
-        }
-
-        if registry_head == 0 {
-            utils::warn!("could not resolve CreateInterface registry in module 0x{base_address:X}");
-            return None;
-        }
-
-        let mut entry = registry_head;
+        // Source 2 keeps an InterfaceReg linked list pointer in the
+        // CreateInterface entry-point stub. Resolve it with a signed RIP
+        // displacement, then walk the registrations.
+        let export_address = create_interface + 0x10;
+        let registration_slot = self.get_relative_address(export_address, 0x03, 0x07);
+        let mut entry: usize = self.read(registration_slot);
         let mut visited = std::collections::HashSet::new();
-        while entry != 0 && visited.insert(entry) && visited.len() <= 1024 {
+
+        while entry != 0 && visited.insert(entry) && visited.len() <= 4096 {
             let factory: usize = self.read(entry);
             let name_address: usize = self.read(entry + 0x08);
             let next: usize = self.read(entry + 0x10);
@@ -379,59 +351,16 @@ impl Process {
             if factory != 0 && name_address != 0 {
                 let name = self.read_string(name_address);
                 if name.starts_with(interface_name) {
-                    if let Some(instance) = self.get_factory_instance(factory) {
-                        return Some(instance);
-                    }
-                    utils::warn!("found interface registration {name}, but could not resolve its factory instance");
-                    return None;
+                    // The factory's first RIP-relative LEA points to the
+                    // registered singleton interface instance.
+                    return Some(self.get_relative_address(factory, 0x03, 0x07));
                 }
             }
+
             entry = next;
         }
 
-        utils::warn!("interface {interface_name} not found");
-        None
-    }
-
-    fn get_factory_instance(&self, mut factory: usize) -> Option<usize> {
-        let mut code = self.read_vec(factory, 32);
-        if code.len() < 16 {
-            return None;
-        }
-
-        // Follow a direct E9 jump thunk if present.
-        if code.first() == Some(&0xE9) {
-            factory = self.get_relative_address(factory, 1, 5);
-            code = self.read_vec(factory, 32);
-        }
-
-        let start = if code.starts_with(&[0xF3, 0x0F, 0x1E, 0xFA]) {
-            4
-        } else {
-            0
-        };
-
-        for index in start..(start + 12).min(code.len().saturating_sub(8)) {
-            if code[index] != 0x48
-                || (code[index + 1] != 0x8B && code[index + 1] != 0x8D)
-                || code[index + 2] != 0x05
-            {
-                continue;
-            }
-            if code[index + 7] != 0xC3
-                && (index + 8 >= code.len() || code[index + 8] != 0xC3)
-            {
-                continue;
-            }
-
-            let target = self.get_relative_address(factory + index, 3, 7);
-            if code[index + 1] == 0x8D {
-                return Some(target);
-            }
-            let instance: usize = self.read(target);
-            return (instance != 0).then_some(instance);
-        }
-
+        utils::warn!("interface {interface_name} not found in module 0x{base_address:X}");
         None
     }
 
