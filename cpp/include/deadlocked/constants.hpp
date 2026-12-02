@@ -15,6 +15,8 @@ inline constexpr std::wstring_view input_library = L"inputsystem.dll";
 inline constexpr std::wstring_view sdl_library = L"SDL3.dll";
 inline constexpr std::wstring_view schema_library = L"schemasystem.dll";
 inline constexpr std::wstring_view physics_library = L"vphysics2.dll";
+inline constexpr std::string_view client_schema_library = "client.dll";
+inline constexpr std::string_view physics_schema_library = "vphysics2.dll";
 
 inline constexpr std::array<std::wstring_view, 7> libraries{
     client_library, engine_library, tier0_library, input_library,

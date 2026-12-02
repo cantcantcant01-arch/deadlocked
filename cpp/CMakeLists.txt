@@ -23,6 +23,8 @@ if(WIN32)
     add_library(deadlocked_windows_platform
         src/windows_process.cpp
         src/windows_input.cpp
+        src/schema.cpp
+        src/offsets.cpp
     )
     target_include_directories(deadlocked_windows_platform PUBLIC include)
     target_compile_features(deadlocked_windows_platform PUBLIC cxx_std_20)
