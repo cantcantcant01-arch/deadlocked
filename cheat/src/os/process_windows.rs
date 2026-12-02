@@ -18,7 +18,7 @@ use windows_sys::Win32::{
         },
         Threading::{
             OpenProcess, GetExitCodeProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION,
-            PROCESS_VM_READ, PROCESS_VM_WRITE, STILL_ACTIVE,
+            PROCESS_VM_READ, PROCESS_VM_WRITE,
         },
     },
 };
@@ -102,7 +102,7 @@ impl Process {
         }
 
         let mut exit_code = 0u32;
-        unsafe { GetExitCodeProcess(self.handle, &mut exit_code) != 0 && exit_code == STILL_ACTIVE }
+        unsafe { GetExitCodeProcess(self.handle, &mut exit_code) != 0 && exit_code == 259 }
     }
 
     pub fn read<T: Pod + Default>(&self, address: usize) -> T {
