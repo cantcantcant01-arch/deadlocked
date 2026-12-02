@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.24)
 project(DeadlockedCpp VERSION 1.4.1 LANGUAGES CXX)
 
 option(DEADLOCKED_BUILD_TESTS "Build C++ core tests" ON)
+option(DEADLOCKED_READ_ONLY "Disable writes to another process" OFF)
 
 add_library(deadlocked_shared
     src/shared.cpp
@@ -16,8 +17,33 @@ else()
     target_compile_options(deadlocked_shared PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+if(WIN32)
+    add_library(deadlocked_windows_platform
+        src/windows_process.cpp
+        src/windows_input.cpp
+    )
+    target_include_directories(deadlocked_windows_platform PUBLIC include)
+    target_compile_features(deadlocked_windows_platform PUBLIC cxx_std_20)
+    target_compile_definitions(deadlocked_windows_platform PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_link_libraries(deadlocked_windows_platform PUBLIC deadlocked_shared PRIVATE user32 kernel32)
+
+    if(DEADLOCKED_READ_ONLY)
+        target_compile_definitions(deadlocked_windows_platform PUBLIC DEADLOCKED_READ_ONLY)
+    endif()
+
+    if(MSVC)
+        target_compile_options(deadlocked_windows_platform PRIVATE /W4 /permissive- /EHsc)
+    else()
+        target_compile_options(deadlocked_windows_platform PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endif()
+
 add_executable(deadlocked_cpp src/main.cpp)
 target_link_libraries(deadlocked_cpp PRIVATE deadlocked_shared)
+
+if(WIN32)
+    target_link_libraries(deadlocked_cpp PRIVATE deadlocked_windows_platform)
+endif()
 
 if(DEADLOCKED_BUILD_TESTS)
     include(CTest)
