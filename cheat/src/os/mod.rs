@@ -1,4 +1,13 @@
+#[cfg(target_os = "linux")]
 pub mod mouse;
+#[cfg(windows)]
+#[path = "mouse_windows.rs"]
+pub mod mouse;
+
+#[cfg(target_os = "linux")]
+pub mod process;
+#[cfg(windows)]
+#[path = "process_windows.rs"]
 pub mod process;
 
 pub fn is_omarchy() -> bool {
