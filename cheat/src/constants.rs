@@ -1,14 +1,39 @@
 pub mod cs2 {
     use shared::Weapon;
 
+    #[cfg(target_os = "linux")]
     pub const PROCESS_NAME: &str = "cs2";
+    #[cfg(windows)]
+    pub const PROCESS_NAME: &str = "cs2.exe";
+
+    #[cfg(target_os = "linux")]
     pub const CLIENT_LIB: &str = "libclient.so";
+    #[cfg(windows)]
+    pub const CLIENT_LIB: &str = "client.dll";
+    #[cfg(target_os = "linux")]
     pub const ENGINE_LIB: &str = "libengine2.so";
+    #[cfg(windows)]
+    pub const ENGINE_LIB: &str = "engine2.dll";
+    #[cfg(target_os = "linux")]
     pub const TIER0_LIB: &str = "libtier0.so";
+    #[cfg(windows)]
+    pub const TIER0_LIB: &str = "tier0.dll";
+    #[cfg(target_os = "linux")]
     pub const INPUT_LIB: &str = "libinputsystem.so";
+    #[cfg(windows)]
+    pub const INPUT_LIB: &str = "inputsystem.dll";
+    #[cfg(target_os = "linux")]
     pub const SDL_LIB: &str = "libSDL3.so.0";
+    #[cfg(windows)]
+    pub const SDL_LIB: &str = "SDL3.dll";
+    #[cfg(target_os = "linux")]
     pub const SCHEMA_LIB: &str = "libschemasystem.so";
+    #[cfg(windows)]
+    pub const SCHEMA_LIB: &str = "schemasystem.dll";
+    #[cfg(target_os = "linux")]
     pub const PHYSICS_LIB: &str = "libvphysics2.so";
+    #[cfg(windows)]
+    pub const PHYSICS_LIB: &str = "vphysics2.dll";
 
     pub const LIBS: [&str; 6] = [
         CLIENT_LIB, ENGINE_LIB, TIER0_LIB, INPUT_LIB, SDL_LIB, SCHEMA_LIB,
