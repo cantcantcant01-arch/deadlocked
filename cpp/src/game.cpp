@@ -7,9 +7,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <utility>
+#include <deque>
 
 namespace deadlocked::win32 {
 namespace {
@@ -23,11 +25,6 @@ constexpr std::array<Bones, 19> player_bones{
     Bones::right_hip, Bones::right_knee, Bones::right_foot
 };
 
-constexpr std::array<Bones, 5> visibility_bones{
-    Bones::head, Bones::left_foot, Bones::right_foot,
-    Bones::left_hand, Bones::right_hand
-};
-
 template <typename T>
 T read_buffer_value(const std::vector<std::byte>& buffer, const std::size_t offset) {
     T value{};
@@ -35,10 +32,6 @@ T read_buffer_value(const std::vector<std::byte>& buffer, const std::size_t offs
         std::memcpy(&value, buffer.data() + offset, sizeof(T));
     }
     return value;
-}
-
-std::string narrow(const std::wstring& value) {
-    return std::string(value.begin(), value.end());
 }
 
 } // namespace
@@ -190,6 +183,46 @@ bool Player::deathmatch_immunity(const GameReader& game) const {
     return game.process_.read<std::uint8_t>(
         pawn_.address() + game.offsets_.pawn.deathmatch_immunity
     ) != 0;
+}
+
+bool Player::scoped(const GameReader& game) const {
+    return game.process_.read<std::uint8_t>(
+        pawn_.address() + game.offsets_.pawn.is_scoped
+    ) != 0;
+}
+
+std::int32_t Player::shots_fired(const GameReader& game) const {
+    return game.process_.read<std::int32_t>(
+        pawn_.address() + game.offsets_.pawn.shots_fired
+    );
+}
+
+float Player::fov_multiplier(const GameReader& game) const {
+    return game.process_.read<float>(
+        pawn_.address() + game.offsets_.pawn.fov_multiplier
+    );
+}
+
+WeaponClass Player::weapon_class(const GameReader& game) const {
+    return deadlocked::weapon_class(weapon(game));
+}
+
+Vec2 Player::aim_punch(const GameReader& game) const {
+    const auto services = game.process_.read<std::uintptr_t>(
+        pawn_.address() + game.offsets_.pawn.aim_punch_services
+    );
+    if (services == 0) return {};
+
+    const auto cache_offset = game.offsets_.aim_punch_services.aim_punch_cache;
+    const auto length = game.process_.read<std::uintptr_t>(services + cache_offset);
+    if (length == 0 || length > 4096) return {};
+
+    const auto data_address = game.process_.read<std::uintptr_t>(services + cache_offset + 0x08);
+    if (data_address == 0 || length - 1 > (std::numeric_limits<std::uintptr_t>::max() / 12)) {
+        return {};
+    }
+
+    return game.process_.read<Vec2>(data_address + (length - 1) * 12);
 }
 
 std::optional<std::uintptr_t> Player::weapon_address(const GameReader& game) const {
@@ -484,7 +517,7 @@ bool GameReader::setup() {
     is_valid_ = false;
     memory_error_.clear();
 
-    auto process = Process::open(cs2::process_name, true);
+    auto process = Process::open(cs2::process_name, false);
     if (!process) return false;
     process_ = std::move(*process);
     memory_error_ = process_.error();
@@ -666,15 +699,189 @@ void GameReader::update_counter(
     previous = current;
 }
 
-bool GameReader::update(Data& output) {
+
+void GameReader::apply_recoil(const RcsConfig& config, const Player& local_player) {
+    if (!config.enabled) return;
+
+    const auto weapon_type = local_player.weapon_class(*this);
+    if (weapon_type == WeaponClass::unknown ||
+        weapon_type == WeaponClass::knife ||
+        weapon_type == WeaponClass::grenade ||
+        weapon_type == WeaponClass::pistol ||
+        weapon_type == WeaponClass::shotgun) {
+        return;
+    }
+
+    const auto shots = local_player.shots_fired(*this);
+    auto punch = weapon_type == WeaponClass::sniper ? Vec2{} : local_player.aim_punch(*this);
+    if (punch.x == 0.0F && punch.y == 0.0F && shots > 1) {
+        punch = recoil_.previous;
+    }
+
+    if (shots < 1) {
+        recoil_.previous = punch;
+        recoil_.unaccounted = {};
+        recoil_.reset_smoothing();
+        return;
+    }
+
+    const auto sensitivity = process_.read<float>(offsets_.convar.sensitivity + 0x58) *
+        local_player.fov_multiplier(*this);
+    if (!std::isfinite(sensitivity) || std::abs(sensitivity) < 0.0001F) {
+        recoil_.previous = punch;
+        recoil_.unaccounted = {};
+        recoil_.reset_smoothing();
+        return;
+    }
+
+    const Vec2 mouse_angle{
+        (punch.y - recoil_.previous.y) / sensitivity * 100.0F,
+        -(punch.x - recoil_.previous.x) / sensitivity * 100.0F
+    };
+    const Vec2 strength{
+        std::clamp(config.strength.x, 0.0F, 1.0F),
+        std::clamp(config.strength.y, 0.0F, 1.0F)
+    };
+    const Vec2 desired{
+        mouse_angle.x * strength.x + recoil_.unaccounted.x,
+        mouse_angle.y * strength.y + recoil_.unaccounted.y
+    };
+    recoil_.previous = punch;
+
+    const Vec2 raw_acceleration{
+        desired.x - recoil_.velocity.x,
+        desired.y - recoil_.velocity.y
+    };
+    const Vec2 track{raw_acceleration.x * 0.65F, raw_acceleration.y * 0.55F};
+
+    auto weighted_average = [this](const bool x_axis) {
+        if (recoil_.acceleration_history.empty()) return 0.0F;
+        float sum = 0.0F;
+        float weight_sum = 0.0F;
+        for (std::size_t i = 0; i < recoil_.acceleration_history.size(); ++i) {
+            const float weight = 1.0F + static_cast<float>(i) * 0.15F;
+            const auto& value = recoil_.acceleration_history[i];
+            sum += (x_axis ? value.x : value.y) * weight;
+            weight_sum += weight;
+        }
+        return weight_sum > 0.0F ? sum / weight_sum : 0.0F;
+    };
+
+    auto clamp_axis = [&](const float value, const bool x_axis) {
+        const float multiplier = x_axis ? 3.0F : 2.5F;
+        const float minimum = x_axis ? 4.0F : 1.5F;
+        const float maximum = x_axis ? 20.0F : 8.0F;
+        const float fallback = x_axis ? 10.0F : 5.0F;
+        const float decay = x_axis ? 0.15F : 0.30F;
+        float max_acceleration = fallback;
+        if (recoil_.acceleration_history.size() >= 3) {
+            max_acceleration = std::clamp(
+                weighted_average(x_axis) * multiplier, minimum, maximum
+            );
+        }
+        if (std::abs(value) <= max_acceleration) return value;
+        const float excess = std::abs(value) - max_acceleration;
+        return std::copysign(
+            max_acceleration + excess * std::exp(-excess * decay), value
+        );
+    };
+
+    const Vec2 clamped{
+        clamp_axis(track.x, true),
+        clamp_axis(track.y, false)
+    };
+    recoil_.velocity.x += clamped.x;
+    recoil_.velocity.y += clamped.y;
+
+    if (std::abs(clamped.x) < 25.0F && std::abs(clamped.y) < 25.0F) {
+        recoil_.acceleration_history.push_front({
+            std::abs(clamped.x), std::abs(clamped.y)
+        });
+        while (recoil_.acceleration_history.size() > 12) {
+            recoil_.acceleration_history.pop_back();
+        }
+    }
+
+    const Vec2 ready{
+        std::trunc(recoil_.velocity.x),
+        std::trunc(recoil_.velocity.y)
+    };
+    recoil_.unaccounted = {
+        desired.x - ready.x,
+        desired.y - ready.y
+    };
+    (void)MouseInput::move_relative(
+        static_cast<int>(ready.x),
+        static_cast<int>(ready.y)
+    );
+}
+
+void GameReader::apply_config(const Config& config) {
+    if (input_.just_pressed(config.player.esp_hotkey)) {
+        esp_active_ = !esp_active_;
+    }
+
+    const auto local = Player::local(*this);
+    if (local) {
+        if (config.misc.no_flash) {
+            const float target_alpha = std::clamp(config.misc.max_flash_alpha, 0.0F, 255.0F);
+            const auto address = local->pawn().address() + offsets_.pawn.flash_alpha;
+            const auto current_alpha = process_.read<float>(address);
+            if (std::isfinite(current_alpha) && current_alpha != target_alpha) {
+                (void)process_.write(address, target_alpha);
+            }
+        }
+
+        if (config.misc.fov_changer && !local->scoped(*this)) {
+            const auto services = process_.read<std::uintptr_t>(
+                local->pawn().address() + offsets_.pawn.camera_services
+            );
+            if (services != 0) {
+                const auto address = services + offsets_.camera_services.fov;
+                const auto target_fov = std::clamp(config.misc.desired_fov, 1U, 179U);
+                const auto current_fov = process_.read<std::uint32_t>(address);
+                if (current_fov != 0 && current_fov != target_fov) {
+                    (void)process_.write(address, target_fov);
+                }
+            }
+        }
+
+        const auto& selected = weapon_config(config.aim, local->weapon());
+        apply_recoil(selected.rcs, *local);
+    }
+
+    for (const auto& entity : entities_) {
+        if (entity.kind != CachedEntity::Kind::smoke) continue;
+
+        if (config.misc.no_smoke) {
+            const auto address = entity.address + offsets_.smoke.did_smoke_effect;
+            if (process_.read<std::uint8_t>(address) == 0) {
+                const std::uint8_t enabled = 1;
+                (void)process_.write(address, enabled);
+            }
+        }
+
+        if (config.misc.change_smoke_color) {
+            const auto address = entity.address + offsets_.smoke.smoke_color;
+            const std::array<float, 3> wanted{
+                static_cast<float>(config.misc.smoke_color.r),
+                static_cast<float>(config.misc.smoke_color.g),
+                static_cast<float>(config.misc.smoke_color.b)
+            };
+            const auto current = process_.read<std::array<float, 3>>(address);
+            if (current != wanted) (void)process_.write(address, wanted);
+        }
+    }
+}
+
+bool GameReader::update(Data& output, const Config& config) {
+    input_.update();
     output.players.clear();
     output.friendlies.clear();
     output.spectators.clear();
     output.entities.clear();
     output.map_build_date.clear();
     output.bvh_available = false;
-
-    input_.update();
 
     if (!valid()) {
         output.in_game = false;
@@ -688,6 +895,8 @@ bool GameReader::update(Data& output) {
         cache_entities();
         last_cache_ = now;
     }
+
+    apply_config(config);
 
     const auto bounds = process_.window_bounds();
     if (bounds) {
@@ -717,7 +926,7 @@ bool GameReader::update(Data& output) {
         previous_kills_.reset();
         output.weapon = Weapon::none;
         output.in_game = false;
-        output.esp_active = false;
+        output.esp_active = config.player.enabled && esp_active_;
         return false;
     }
 

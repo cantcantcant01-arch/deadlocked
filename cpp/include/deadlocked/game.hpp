@@ -3,11 +3,14 @@
 #if defined(_WIN32)
 
 #include "deadlocked/offsets.hpp"
+#include "deadlocked/config.hpp"
 #include "deadlocked/shared.hpp"
 #include "deadlocked/windows_input.hpp"
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
+#include <unordered_map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -59,7 +62,12 @@ public:
     [[nodiscard]] std::string name(const GameReader& game) const;
     [[nodiscard]] std::optional<Player> spectator_target(const GameReader& game) const;
     [[nodiscard]] bool deathmatch_immunity(const GameReader& game) const;
+    [[nodiscard]] bool scoped(const GameReader& game) const;
+    [[nodiscard]] std::int32_t shots_fired(const GameReader& game) const;
+    [[nodiscard]] float fov_multiplier(const GameReader& game) const;
+    [[nodiscard]] Vec2 aim_punch(const GameReader& game) const;
     [[nodiscard]] Weapon weapon(const GameReader& game) const;
+    [[nodiscard]] WeaponClass weapon_class(const GameReader& game) const;
     [[nodiscard]] std::int32_t clip_ammo(const GameReader& game) const;
     [[nodiscard]] std::int32_t reserve_ammo(const GameReader& game) const;
     [[nodiscard]] std::string model_name(const GameReader& game) const;
@@ -69,7 +77,6 @@ public:
         skeleton_and_bones(const GameReader& game, const Player& local_player) const;
     [[nodiscard]] bool valid(const GameReader& game) const;
     [[nodiscard]] bool flashed(const GameReader& game) const;
-    [[nodiscard]] bool scoped(const GameReader& game) const;
     [[nodiscard]] std::int32_t color(const GameReader& game) const;
     [[nodiscard]] float rotation(const GameReader& game) const;
     [[nodiscard]] Vec2 view_angles(const GameReader& game) const;
@@ -105,7 +112,7 @@ public:
     [[nodiscard]] bool setup();
     [[nodiscard]] bool valid() const;
     [[nodiscard]] const std::wstring& memory_error() const noexcept { return memory_error_; }
-    [[nodiscard]] bool update(Data& output);
+    [[nodiscard]] bool update(Data& output, const Config& config);
     [[nodiscard]] bool key_pressed(KeyCode key) const noexcept { return input_.is_pressed(key); }
     [[nodiscard]] bool key_just_pressed(KeyCode key) const noexcept { return input_.just_pressed(key); }
     static void record_mouse_wheel(int delta) noexcept { InputState::record_mouse_wheel(delta); }
@@ -123,7 +130,17 @@ private:
         Weapon weapon{Weapon::none};
     };
 
+    struct RecoilState {
+        Vec2 previous{};
+        Vec2 unaccounted{};
+        Vec2 velocity{};
+        std::deque<Vec2> acceleration_history;
+        void reset_smoothing() { velocity = {}; acceleration_history.clear(); }
+    };
+
     void cache_entities();
+    void apply_config(const Config& config);
+    void apply_recoil(const RcsConfig& config, const Player& local_player);
     void get_entities_in_bucket(
         std::size_t bucket_index, std::uintptr_t bucket_pointer, const Player& local_player
     );
@@ -139,8 +156,10 @@ private:
 
     Process process_;
     InputState input_;
+    RecoilState recoil_;
     Offsets offsets_{};
     bool is_valid_{};
+    bool esp_active_{true};
     std::wstring memory_error_;
     std::vector<Player> players_;
     std::vector<Player> dead_players_;

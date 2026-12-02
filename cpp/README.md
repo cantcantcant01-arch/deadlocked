@@ -19,18 +19,18 @@ the reference implementation; the C++ work is kept on the existing \`cpp-port\` 
 
 ### Not ported yet
 
-- CS2 schema discovery and current-game offset collection
-- Entity/player collection and live game-state update loop
-- Individual feature modules and their behavior
+- BVH/map collision parsing and ray-based visibility/penetration checks
+- Remaining feature modules, including full aim/trigger/grenade behavior
 - Full overlay renderer and settings UI
 - Audio playback and asset/font integration
 - Configuration file parsing and persistence
 - Radar client, updater, and companion TCP/WebSocket server
 - Complete Windows runtime validation against the game
 
-**This is not a finished or usable replacement for the Rust client yet.** The current executable
-is only a development entry point. Passing the shared-core tests does not demonstrate that the
-game integration works.
+**This is not a finished replacement for the Rust client yet.** The current executable is still
+a development entry point; the Windows data-reader/features are library code and the original
+overlay/settings UI is not yet present. Passing the shared-core tests does not demonstrate that
+the game integration works.
 
 ## Build on Windows
 
