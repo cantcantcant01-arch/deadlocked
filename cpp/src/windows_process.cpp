@@ -177,9 +177,12 @@ std::vector<std::byte> Process::read_bytes(
     const std::uintptr_t address,
     const std::size_t length
 ) const {
-    std::vector<std::byte> buffer(length);
-    if (handle_ == nullptr || length == 0) return buffer;
+    if (handle_ == nullptr || address == 0 || length == 0 ||
+        length - 1 > std::numeric_limits<std::uintptr_t>::max() - address) {
+        return {};
+    }
 
+    std::vector<std::byte> buffer(length);
     SIZE_T bytes_read = 0;
     const BOOL success = ReadProcessMemory(
         handle_,
