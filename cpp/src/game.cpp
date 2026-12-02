@@ -1,0 +1,886 @@
+#include "deadlocked/game.hpp"
+
+#if defined(_WIN32)
+
+#include "deadlocked/constants.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <utility>
+
+namespace deadlocked::win32 {
+namespace {
+
+constexpr std::array<Bones, 19> player_bones{
+    Bones::hip, Bones::spine1, Bones::spine2, Bones::spine3, Bones::spine4,
+    Bones::neck, Bones::head,
+    Bones::left_shoulder, Bones::left_elbow, Bones::left_hand,
+    Bones::right_shoulder, Bones::right_elbow, Bones::right_hand,
+    Bones::left_hip, Bones::left_knee, Bones::left_foot,
+    Bones::right_hip, Bones::right_knee, Bones::right_foot
+};
+
+constexpr std::array<Bones, 5> visibility_bones{
+    Bones::head, Bones::left_foot, Bones::right_foot,
+    Bones::left_hand, Bones::right_hand
+};
+
+template <typename T>
+T read_buffer_value(const std::vector<std::byte>& buffer, const std::size_t offset) {
+    T value{};
+    if (offset <= buffer.size() && sizeof(T) <= buffer.size() - offset) {
+        std::memcpy(&value, buffer.data() + offset, sizeof(T));
+    }
+    return value;
+}
+
+std::string narrow(const std::wstring& value) {
+    return std::string(value.begin(), value.end());
+}
+
+} // namespace
+
+std::int32_t BaseEntity::health(const GameReader& game) const {
+    return game.process_.read<std::int32_t>(address_ + game.offsets_.entity.health);
+}
+
+std::int32_t BaseEntity::max_health(const GameReader& game) const {
+    return game.process_.read<std::int32_t>(address_ + game.offsets_.entity.max_health);
+}
+
+Team BaseEntity::team(const GameReader& game) const {
+    return team_from_u8(game.process_.read<std::uint8_t>(address_ + game.offsets_.entity.team))
+        .value_or(Team::unassigned);
+}
+
+bool BaseEntity::alive(const GameReader& game) const {
+    return game.process_.read<std::uint8_t>(address_ + game.offsets_.entity.life_state) == 0;
+}
+
+std::uintptr_t BaseEntity::game_scene_node(const GameReader& game) const {
+    return game.process_.read<std::uintptr_t>(address_ + game.offsets_.entity.game_scene_node);
+}
+
+Vec3 BaseEntity::position(const GameReader& game) const {
+    const auto node = game_scene_node(game);
+    if (node == 0) return {};
+    return game.process_.read<Vec3>(node + game.offsets_.game_scene_node.origin);
+}
+
+Vec3 BaseEntity::velocity(const GameReader& game) const {
+    const auto address = address_ + game.offsets_.entity.velocity;
+    const auto& offsets = game.offsets_.network_velocity;
+    return {
+        game.process_.read<float>(address + offsets.x),
+        game.process_.read<float>(address + offsets.y),
+        game.process_.read<float>(address + offsets.z)
+    };
+}
+
+std::pair<Vec3, Vec3> BaseEntity::collision_bounds(const GameReader& game) const {
+    const auto collision = game.process_.read<std::uintptr_t>(address_ + game.offsets_.entity.collision);
+    if (collision == 0) return {};
+    return {
+        game.process_.read<Vec3>(collision + game.offsets_.collision.mins),
+        game.process_.read<Vec3>(collision + game.offsets_.collision.maxs)
+    };
+}
+
+Mat4 BaseEntity::collision_transform(const GameReader& game) const {
+    const auto node = game_scene_node(game);
+    if (node == 0) return Mat4::identity();
+
+    const auto origin = position(game);
+    const auto quaternion = game.process_.read<std::array<float, 4>>(
+        node + game.offsets_.game_scene_node.node_to_world + 0x10
+    );
+    const std::array<float, 8> raw{
+        origin.x, origin.y, origin.z, 0.0F,
+        quaternion[0], quaternion[1], quaternion[2], quaternion[3]
+    };
+    return BoneTransform::from_memory(raw).matrix;
+}
+
+std::optional<std::uintptr_t> Player::client_entity(
+    const GameReader& game, const std::size_t index
+) {
+    const auto bucket_index = index >> 9;
+    const auto index_in_bucket = index & 0x1FF;
+    const auto bucket = game.process_.read<std::uintptr_t>(
+        game.offsets_.interface.entity + sizeof(std::uintptr_t) * bucket_index
+    );
+    if (bucket == 0) return std::nullopt;
+
+    const auto identity = bucket + game.offsets_.entity_identity.size * index_in_bucket;
+    const auto entity = game.process_.read<std::uintptr_t>(identity);
+    if (entity == 0) return std::nullopt;
+    return entity;
+}
+
+std::optional<std::uintptr_t> Player::entity_from_handle(
+    const GameReader& game, const std::int32_t handle
+) {
+    if (handle == -1) return std::nullopt;
+    const auto index = static_cast<std::size_t>(static_cast<std::uint32_t>(handle) & 0x7FFFU);
+    return client_entity(game, index);
+}
+
+std::optional<Player> Player::local(const GameReader& game) {
+    const auto controller = game.process_.read<std::uintptr_t>(game.offsets_.direct.local_player);
+    if (controller == 0) return std::nullopt;
+    return from_controller(controller, game);
+}
+
+std::optional<Player> Player::from_controller(
+    const std::uintptr_t controller, const GameReader& game
+) {
+    if (controller == 0) return std::nullopt;
+    const auto handle = game.process_.read<std::int32_t>(
+        controller + game.offsets_.controller.pawn
+    );
+    const auto pawn = entity_from_handle(game, handle);
+    if (!pawn) return std::nullopt;
+    return Player(controller, *pawn);
+}
+
+bool Player::same_as(const Player& other) const noexcept {
+    return controller_ == other.controller_ && pawn_.address() == other.pawn_.address();
+}
+
+std::int32_t Player::armor(const GameReader& game) const {
+    return game.process_.read<std::int32_t>(pawn_.address() + game.offsets_.pawn.armor);
+}
+
+std::uint64_t Player::steam_id(const GameReader& game) const {
+    return game.process_.read<std::uint64_t>(controller_ + game.offsets_.controller.steam_id);
+}
+
+std::int32_t Player::money(const GameReader& game) const {
+    const auto services = game.process_.read<std::uintptr_t>(
+        controller_ + game.offsets_.controller.money_services
+    );
+    if (services == 0) return 0;
+    return game.process_.read<std::int32_t>(services + game.offsets_.controller.money);
+}
+
+std::string Player::name(const GameReader& game) const {
+    return game.process_.read_string(controller_ + game.offsets_.controller.name);
+}
+
+std::optional<Player> Player::spectator_target(const GameReader& game) const {
+    const auto services = game.process_.read<std::uintptr_t>(
+        pawn_.address() + game.offsets_.pawn.observer_services
+    );
+    if (services == 0) return std::nullopt;
+
+    const auto handle = game.process_.read<std::int32_t>(
+        services + game.offsets_.observer_services.target
+    );
+    if (handle == -1) return std::nullopt;
+
+    const auto target = entity_from_handle(game, handle);
+    if (!target) return std::nullopt;
+    return Player(0, *target);
+}
+
+bool Player::deathmatch_immunity(const GameReader& game) const {
+    return game.process_.read<std::uint8_t>(
+        pawn_.address() + game.offsets_.pawn.deathmatch_immunity
+    ) != 0;
+}
+
+std::optional<std::uintptr_t> Player::weapon_address(const GameReader& game) const {
+    const auto services = game.process_.read<std::uintptr_t>(
+        pawn_.address() + game.offsets_.pawn.weapon_services
+    );
+    if (services == 0) return std::nullopt;
+
+    const auto handle = game.process_.read<std::int32_t>(
+        services + game.offsets_.weapon_services.active_weapon
+    );
+    if (handle == 0 || handle == -1) return std::nullopt;
+
+    const auto index = static_cast<std::size_t>(static_cast<std::uint32_t>(handle) & 0xFFFU);
+    return client_entity(game, index);
+}
+
+Weapon Player::weapon(const GameReader& game) const {
+    const auto address = weapon_address(game);
+    if (!address) return Weapon::none;
+    const auto item_address = *address + game.offsets_.weapon.attribute_manager +
+        game.offsets_.weapon.item + game.offsets_.econ_item_view.item_definition_index;
+    return weapon_from_index(game.process_.read<std::uint16_t>(item_address));
+}
+
+std::int32_t Player::clip_ammo(const GameReader& game) const {
+    const auto weapon_entity = weapon_address(game);
+    if (!weapon_entity) return 0;
+    return game.process_.read<std::int32_t>(*weapon_entity + game.offsets_.weapon.clip_primary);
+}
+
+std::int32_t Player::reserve_ammo(const GameReader& game) const {
+    const auto weapon_entity = weapon_address(game);
+    if (!weapon_entity) return 0;
+    return game.process_.read<std::int32_t>(*weapon_entity + game.offsets_.weapon.reserve_ammo);
+}
+
+std::vector<Weapon> Player::all_weapons(const GameReader& game) const {
+    std::vector<Weapon> result;
+    const auto services = game.process_.read<std::uintptr_t>(
+        pawn_.address() + game.offsets_.pawn.weapon_services
+    );
+    if (services == 0) return result;
+
+    const auto length = game.process_.read<std::int32_t>(
+        services + game.offsets_.weapon_services.weapons
+    );
+    if (length < 0 || length > 10) return result;
+
+    const auto list = game.process_.read<std::uintptr_t>(
+        services + game.offsets_.weapon_services.weapons + 0x08
+    );
+    if (list == 0) return result;
+
+    for (std::int32_t i = 0; i < length; ++i) {
+        const auto handle = game.process_.read<std::int32_t>(list + 0x04 * i);
+        if (handle == 0 || handle == -1) continue;
+        const auto index = static_cast<std::size_t>(static_cast<std::uint32_t>(handle) & 0xFFFU);
+        const auto address = client_entity(game, index);
+        if (!address) continue;
+        const auto item_address = *address + game.offsets_.weapon.attribute_manager +
+            game.offsets_.weapon.item + game.offsets_.econ_item_view.item_definition_index;
+        result.push_back(weapon_from_index(game.process_.read<std::uint16_t>(item_address)));
+    }
+    return result;
+}
+
+std::string Player::model_name(const GameReader& game) const {
+    const auto node = pawn_.game_scene_node(game);
+    if (node == 0) return {};
+    const auto model_state = node + game.offsets_.game_scene_node.model_state;
+    const auto name_address = game.process_.read<std::uintptr_t>(
+        model_state + game.offsets_.game_scene_node.model_name
+    );
+    return name_address == 0 ? std::string{} : game.process_.read_string(name_address);
+}
+
+Vec3 Player::eye_position(const GameReader& game) const {
+    const auto origin = pawn_.position(game);
+    const auto offset = game.process_.read<Vec3>(
+        pawn_.address() + game.offsets_.pawn.eye_offset
+    );
+    return {origin.x + offset.x, origin.y + offset.y, origin.z + offset.z};
+}
+
+Vec3 Player::bone_position(const GameReader& game, const std::size_t bone_index) const {
+    const auto node = pawn_.game_scene_node(game);
+    if (node == 0) return {};
+    const auto bone_data = game.process_.read<std::uintptr_t>(
+        node + game.offsets_.game_scene_node.model_state +
+        game.offsets_.model_state.skeleton_instance
+    );
+    if (bone_data == 0 || bone_index > 0x1000) return {};
+    return game.process_.read<Vec3>(bone_data + bone_index * 32);
+}
+
+std::int64_t Player::spotted_mask(const GameReader& game) const {
+    return game.process_.read<std::int64_t>(
+        pawn_.address() + game.offsets_.pawn.spotted_state + game.offsets_.spotted_state.mask
+    );
+}
+
+std::pair<std::unordered_map<Bones, Vec3>, std::vector<BoneTransform>>
+Player::skeleton_and_bones(const GameReader& game, const Player& local_player) const {
+    std::unordered_map<Bones, Vec3> bones;
+    const auto node = pawn_.game_scene_node(game);
+    if (node == 0) return {std::move(bones), {}};
+
+    const auto bone_data = game.process_.read<std::uintptr_t>(
+        node + game.offsets_.game_scene_node.model_state +
+        game.offsets_.model_state.skeleton_instance
+    );
+    if (bone_data == 0) return {std::move(bones), {}};
+
+    const auto raw_bones = game.process_.read_typed_vector<std::array<float, 8>>(
+        bone_data, 32, cs2::mesh_skeleton_bone_count
+    );
+    if (raw_bones.size() < cs2::mesh_skeleton_bone_count) return {std::move(bones), {}};
+
+    std::vector<BoneTransform> skeleton;
+    skeleton.reserve(raw_bones.size());
+    for (const auto& raw : raw_bones) skeleton.push_back(BoneTransform::from_memory(raw));
+
+    for (const auto bone : player_bones) {
+        const auto index = static_cast<std::size_t>(bone);
+        if (index < skeleton.size()) bones.emplace(bone, skeleton[index].position);
+    }
+
+    const auto mask = spotted_mask(game);
+    const auto local_index = game.local_pawn_index_;
+    const bool spotted = local_index < 64 &&
+        (static_cast<std::uint64_t>(mask) & (std::uint64_t{1} << local_index)) != 0;
+    const auto eye = local_player.eye_position(game);
+    (void)eye;
+
+    for (auto& bone : skeleton) bone.visibility = spotted ? 1.0F : 0.0F;
+    return {std::move(bones), std::move(skeleton)};
+}
+
+bool Player::dormant(const GameReader& game) const {
+    const auto node = pawn_.game_scene_node(game);
+    if (node == 0) return true;
+    return game.process_.read<std::uint8_t>(node + game.offsets_.game_scene_node.dormant) != 0;
+}
+
+bool Player::valid(const GameReader& game) const {
+    return !dormant(game) && pawn_.health(game) > 0 &&
+        pawn_.alive(game) && !deathmatch_immunity(game);
+}
+
+bool Player::flashed(const GameReader& game) const {
+    return game.process_.read<float>(
+        pawn_.address() + game.offsets_.pawn.flash_duration
+    ) > 0.2F;
+}
+
+bool Player::scoped(const GameReader& game) const {
+    return game.process_.read<std::uint8_t>(
+        pawn_.address() + game.offsets_.pawn.is_scoped
+    ) != 0;
+}
+
+std::int32_t Player::color(const GameReader& game) const {
+    return game.process_.read<std::int32_t>(controller_ + game.offsets_.controller.color);
+}
+
+float Player::rotation(const GameReader& game) const {
+    return game.process_.read<float>(
+        pawn_.address() + game.offsets_.pawn.eye_angles + 0x04
+    );
+}
+
+Vec2 Player::view_angles(const GameReader& game) const {
+    return game.process_.read<Vec2>(pawn_.address() + game.offsets_.pawn.view_angles);
+}
+
+bool Player::has_defuser(const GameReader& game) const {
+    const auto services = game.process_.read<std::uintptr_t>(
+        pawn_.address() + game.offsets_.pawn.item_services
+    );
+    return services != 0 && game.process_.read<std::uint8_t>(
+        services + game.offsets_.item_services.has_defuser
+    ) != 0;
+}
+
+bool Player::has_helmet(const GameReader& game) const {
+    const auto services = game.process_.read<std::uintptr_t>(
+        pawn_.address() + game.offsets_.pawn.item_services
+    );
+    return services != 0 && game.process_.read<std::uint8_t>(
+        services + game.offsets_.item_services.has_helmet
+    ) != 0;
+}
+
+bool Player::has_bomb(const GameReader& game) const {
+    const auto weapons = all_weapons(game);
+    return std::find(weapons.begin(), weapons.end(), Weapon::c4) != weapons.end();
+}
+
+std::optional<std::int32_t> Player::round_kills(const GameReader& game) const {
+    const auto services = game.process_.read<std::uintptr_t>(
+        controller_ + game.offsets_.controller.action_tracking_services
+    );
+    if (services == 0) return std::nullopt;
+    return game.process_.read<std::int32_t>(
+        services + game.offsets_.action_tracking.round_kills
+    );
+}
+
+std::optional<std::int32_t> Player::total_hits(const GameReader& game) const {
+    const auto services = game.process_.read<std::uintptr_t>(
+        pawn_.address() + game.offsets_.pawn.bullet_services
+    );
+    if (services == 0) return std::nullopt;
+    return game.process_.read<std::int32_t>(
+        services + game.offsets_.bullet_services.total_hits
+    );
+}
+
+bool Player::visible(const GameReader& game, const Player& local_player) const {
+    const auto mask = static_cast<std::uint64_t>(spotted_mask(game));
+    const auto index = game.local_pawn_index_;
+    if (index >= 64) return false;
+    const bool spotted = (mask & (std::uint64_t{1} << index)) != 0;
+    (void)local_player;
+    return spotted;
+}
+
+bool Player::in_air(const GameReader& game) const {
+    const auto flags = game.process_.read<std::int32_t>(
+        pawn_.address() + game.offsets_.pawn.flags
+    );
+    return (flags & 1) == 0;
+}
+
+std::optional<SoundType> Player::sound(const GameReader& game) const {
+    const auto shots_fired = game.process_.read<std::int32_t>(
+        pawn_.address() + game.offsets_.pawn.shots_fired
+    );
+    if (shots_fired > 0) return SoundType::gunshot;
+
+    const auto velocity = pawn_.velocity(game);
+    const float speed = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
+    const auto current_weapon = weapon(game);
+    const bool jumping = velocity.z > 100.0F && in_air(game);
+    const bool walking = speed > 100.0F;
+    const bool standing = speed < 10.0F;
+    const bool is_scoped = scoped(game);
+
+    if (walking || standing) return std::nullopt;
+    if (is_scoped && weapon_class(current_weapon) == WeaponClass::sniper) {
+        return SoundType::weapon;
+    }
+    if (speed > 150.0F || jumping || velocity.z < -200.0F) return SoundType::footstep;
+    return std::nullopt;
+}
+
+PlayerData Player::make_data(
+    const GameReader& game, const Player& local_player, const bool local_view
+) const {
+    PlayerData result;
+    result.steam_id = steam_id(game);
+    result.money = money(game);
+    result.team = pawn_.team(game);
+    result.health = pawn_.health(game);
+    result.max_health = pawn_.max_health(game);
+    result.armor = armor(game);
+    result.position = pawn_.position(game);
+    result.head = bone_position(game, static_cast<std::size_t>(Bones::head));
+    result.name = name(game);
+    result.model_name = model_name(game);
+    result.weapon = weapon(game);
+    result.ammo = {clip_ammo(game), reserve_ammo(game)};
+    auto [bone_map, skeleton_data] = skeleton_and_bones(game, local_player);
+    result.bones = std::move(bone_map);
+    result.skeleton = std::move(skeleton_data);
+    result.has_defuser = has_defuser(game);
+    result.has_helmet = has_helmet(game);
+    result.has_bomb = has_bomb(game);
+    result.visible = local_view || visible(game, local_player);
+    result.color = color(game);
+    result.rotation = rotation(game);
+    result.sound = local_view ? std::nullopt : sound(game);
+    const auto [mins, maxs] = pawn_.collision_bounds(game);
+    result.collision_mins = mins;
+    result.collision_maxs = maxs;
+    result.collision_transform = pawn_.collision_transform(game);
+    return result;
+}
+
+bool GameReader::setup() {
+    is_valid_ = false;
+    memory_error_.clear();
+
+    auto process = Process::open(cs2::process_name, true);
+    if (!process) return false;
+    process_ = std::move(*process);
+    memory_error_ = process_.error();
+    if (!process_.valid()) return false;
+
+    const auto offsets = Offsets::find(process_);
+    if (!offsets) {
+        process_ = Process{};
+        return false;
+    }
+
+    offsets_ = *offsets;
+    last_cache_ = std::chrono::steady_clock::time_point{};
+    previous_hits_.reset();
+    previous_kills_.reset();
+    is_valid_ = true;
+    return true;
+}
+
+bool GameReader::valid() const {
+    return is_valid_ && process_.valid();
+}
+
+void GameReader::cache_entities() {
+    players_.clear();
+    dead_players_.clear();
+    entities_.clear();
+    planted_c4_.reset();
+
+    const auto local = Player::local(*this);
+    if (!local) return;
+
+    const auto handle = process_.read<std::int32_t>(
+        local->controller() + offsets_.controller.pawn
+    );
+    local_pawn_index_ = static_cast<std::size_t>(
+        static_cast<std::uint32_t>(handle) & 0x7FFFU
+    );
+    if (local_pawn_index_ > 0) --local_pawn_index_;
+
+    constexpr std::size_t bucket_count = 64;
+    const auto bucket_bytes = process_.read_bytes(
+        offsets_.interface.entity, sizeof(std::uintptr_t) * bucket_count
+    );
+
+    for (std::size_t bucket = 0; bucket < bucket_count; ++bucket) {
+        const auto bucket_pointer = read_buffer_value<std::uintptr_t>(
+            bucket_bytes, bucket * sizeof(std::uintptr_t)
+        );
+        get_entities_in_bucket(bucket, bucket_pointer, *local);
+    }
+}
+
+void GameReader::get_entities_in_bucket(
+    const std::size_t bucket_index,
+    const std::uintptr_t bucket_pointer,
+    const Player& local_player
+) {
+    if (bucket_pointer == 0 || (bucket_pointer >> 48U) != 0) return;
+
+    const auto identity_size = offsets_.entity_identity.size;
+    if (identity_size < 0x18 || identity_size > 0x1000) return;
+
+    constexpr std::size_t identities_per_bucket = 512;
+    const auto bucket = process_.read_bytes(
+        bucket_pointer, identities_per_bucket * identity_size
+    );
+
+    for (std::size_t index_in_bucket = 0; index_in_bucket < identities_per_bucket; ++index_in_bucket) {
+        const auto identity_offset = index_in_bucket * identity_size;
+        const auto entity = read_buffer_value<std::uintptr_t>(bucket, identity_offset);
+        if (entity == 0) continue;
+
+        const auto handle = read_buffer_value<std::uint32_t>(bucket, identity_offset + 0x10);
+        const auto handle_index = handle & 0x7FFFU;
+        const auto entity_index = static_cast<std::uint32_t>(
+            bucket_index * identities_per_bucket + index_in_bucket
+        );
+        if (entity_index != handle_index) continue;
+
+        const auto vtable = process_.read<std::uintptr_t>(entity);
+        if (vtable < 0x08) continue;
+        const auto rtti = process_.read<std::uintptr_t>(vtable - 0x08);
+        if (rtti == 0) continue;
+        const auto name_pointer = process_.read<std::uintptr_t>(rtti + 0x08);
+        const auto class_name = process_.read_string(name_pointer);
+
+        if (class_name == cs2::class_names::player_controller) {
+            auto player = Player::from_controller(entity, *this);
+            if (!player) continue;
+            if (!player->valid(*this)) {
+                dead_players_.push_back(*player);
+                continue;
+            }
+            if (player->same_as(local_player)) continue;
+            players_.push_back(*player);
+        } else if (class_name == cs2::class_names::planted_c4) {
+            BaseEntity bomb(entity);
+            const bool exploded = process_.read<std::uint8_t>(
+                entity + offsets_.planted_c4.has_exploded
+            ) != 0;
+            const bool defused = process_.read<std::uint8_t>(
+                entity + offsets_.planted_c4.is_defused
+            ) != 0;
+            if (!exploded && !defused) planted_c4_ = bomb;
+        } else if (class_name == cs2::class_names::inferno) {
+            entities_.push_back({CachedEntity::Kind::inferno, entity, Weapon::none});
+        } else if (class_name == cs2::class_names::smoke) {
+            entities_.push_back({CachedEntity::Kind::smoke, entity, Weapon::none});
+        } else if (class_name == cs2::class_names::molotov) {
+            entities_.push_back({CachedEntity::Kind::molotov, entity, Weapon::none});
+        } else if (class_name == cs2::class_names::flashbang) {
+            entities_.push_back({CachedEntity::Kind::flashbang, entity, Weapon::none});
+        } else if (class_name == cs2::class_names::he_grenade) {
+            entities_.push_back({CachedEntity::Kind::he_grenade, entity, Weapon::none});
+        } else if (class_name == cs2::class_names::decoy) {
+            entities_.push_back({CachedEntity::Kind::decoy, entity, Weapon::none});
+        } else if (class_name == cs2::class_names::chicken) {
+            entities_.push_back({CachedEntity::Kind::chicken, entity, Weapon::none});
+        } else {
+            const auto entity_identity = process_.read<std::uintptr_t>(entity + 0x10);
+            if (entity_identity == 0) continue;
+            const auto identity_name = process_.read<std::uintptr_t>(entity_identity + 0x20);
+            if (identity_name == 0) continue;
+            const auto name = process_.read_string(identity_name);
+            if (!name.starts_with("weapon_")) continue;
+
+            const auto owner = process_.read<std::int32_t>(
+                entity + offsets_.entity.owner_entity
+            );
+            if (owner != -1) continue;
+
+            const auto item_address = entity + offsets_.weapon.attribute_manager +
+                offsets_.weapon.item + offsets_.econ_item_view.item_definition_index;
+            const auto weapon_index = process_.read<std::uint16_t>(item_address);
+            entities_.push_back({
+                CachedEntity::Kind::weapon, entity, weapon_from_index(weapon_index)
+            });
+        }
+    }
+}
+
+bool GameReader::is_ffa() const {
+    return process_.read<std::uint8_t>(offsets_.convar.ffa + 0x58) == 1;
+}
+
+float GameReader::current_time() const {
+    const auto global_vars = process_.read<std::uintptr_t>(offsets_.direct.global_vars);
+    if (global_vars == 0) return 0.0F;
+    return process_.read<float>(global_vars + 0x30);
+}
+
+std::string GameReader::current_map() const {
+    const auto global_vars = process_.read<std::uintptr_t>(offsets_.direct.global_vars);
+    if (global_vars == 0) return {};
+    const auto map_name = process_.read<std::uintptr_t>(global_vars + 0x198);
+    return map_name == 0 ? std::string{} : process_.read_string(map_name);
+}
+
+std::string GameReader::build_identifier() const {
+    if (offsets_.direct.build_date == 0) return {};
+    return std::to_string(process_.read<std::uint32_t>(offsets_.direct.build_date));
+}
+
+void GameReader::update_counter(
+    std::optional<std::int32_t>& previous,
+    const std::optional<std::int32_t> current,
+    std::uint64_t& sequence
+) {
+    if (!current || *current < 0) {
+        previous.reset();
+        return;
+    }
+    if (previous && *current > *previous) {
+        sequence += static_cast<std::uint64_t>(
+            static_cast<std::int64_t>(*current) - static_cast<std::int64_t>(*previous)
+        );
+    }
+    previous = current;
+}
+
+bool GameReader::update(Data& output) {
+    output.players.clear();
+    output.friendlies.clear();
+    output.spectators.clear();
+    output.entities.clear();
+    output.map_build_date.clear();
+    output.bvh_available = false;
+
+    if (!valid()) {
+        output.in_game = false;
+        output.weapon = Weapon::none;
+        return false;
+    }
+
+    const auto now = std::chrono::steady_clock::now();
+    if (last_cache_.time_since_epoch().count() == 0 ||
+        now - last_cache_ > std::chrono::milliseconds(200)) {
+        cache_entities();
+        last_cache_ = now;
+    }
+
+    const auto bounds = process_.window_bounds();
+    if (bounds) {
+        output.window_position = {
+            static_cast<float>(bounds->x), static_cast<float>(bounds->y)
+        };
+        output.window_size = {
+            static_cast<float>(bounds->width), static_cast<float>(bounds->height)
+        };
+    } else {
+        output.window_position = {};
+        output.window_size = {1.0F, 1.0F};
+    }
+
+    const auto local = Player::local(*this);
+    if (!local) {
+        previous_hits_.reset();
+        previous_kills_.reset();
+        output.weapon = Weapon::none;
+        output.in_game = false;
+        return false;
+    }
+
+    const auto spectator = local->spectator_target(*this);
+    if (!spectator && (!is_playing(local->pawn().team(*this)) || local->pawn().health(*this) <= 0)) {
+        previous_hits_.reset();
+        previous_kills_.reset();
+        output.weapon = Weapon::none;
+        output.in_game = false;
+        output.esp_active = false;
+        return false;
+    }
+
+    const Player& observer = spectator ? *spectator : *local;
+    const auto local_team = observer.pawn().team(*this);
+    update_counter(previous_hits_, local->total_hits(*this), output.hit_sequence);
+    update_counter(previous_kills_, local->round_kills(*this), output.kill_sequence);
+    const bool ffa = is_ffa();
+
+    for (const auto& player : players_) {
+        if (spectator && player.pawn().address() == observer.pawn().address()) continue;
+        auto player_data = player.make_data(*this, observer, false);
+        if (!ffa && player_data.team == local_team) {
+            output.friendlies.push_back(std::move(player_data));
+        } else {
+            output.players.push_back(std::move(player_data));
+        }
+    }
+
+    for (const auto& player : dead_players_) {
+        const auto target = player.spectator_target(*this);
+        if (target && target->pawn().address() == observer.pawn().address()) {
+            output.spectators.push_back(player.name(*this));
+        }
+    }
+
+    output.local_player = local->make_data(*this, *local, true);
+    output.local_player.team = local_team;
+    output.local_player.position = observer.pawn().position(*this);
+    output.weapon = local->weapon(*this);
+    output.in_game = true;
+    output.is_ffa = ffa;
+    output.map_name = current_map();
+    output.map_build_date = build_identifier();
+    output.bvh_available = false;
+    output.aimbot_active = false;
+    output.triggerbot_active = false;
+    output.grenade_align_active = false;
+    output.esp_active = false;
+    output.view_matrix = process_.read<Mat4>(offsets_.direct.view_matrix);
+    output.view_angles = local->view_angles(*this);
+
+    if (planted_c4_) {
+        const auto address = planted_c4_->address();
+        output.bomb.planted = process_.read<std::uint8_t>(
+            address + offsets_.planted_c4.is_ticking
+        ) != 0;
+        const auto blow_time = process_.read<float>(address + offsets_.planted_c4.blow_time);
+        output.bomb.timer = std::max(blow_time - current_time(), 0.0F);
+        output.bomb.position = planted_c4_->position(*this);
+        output.bomb.being_defused = process_.read<std::uint8_t>(
+            address + offsets_.planted_c4.being_defused
+        ) != 0;
+        const auto defuse_time = process_.read<float>(
+            address + offsets_.planted_c4.defuse_time_left
+        );
+        output.bomb.defuse_remain_time = std::max(defuse_time - current_time(), 0.0F);
+    } else {
+        output.bomb.planted = false;
+        output.bomb.timer = 0.0F;
+        output.bomb.being_defused = false;
+        output.bomb.defuse_remain_time = 0.0F;
+    }
+
+    for (const auto& entity : entities_) {
+        switch (entity.kind) {
+        case CachedEntity::Kind::weapon: {
+            WeaponInfo info;
+            info.weapon = entity.weapon;
+            info.position = BaseEntity(entity.address).position(*this);
+            info.ammo = {
+                process_.read<std::int32_t>(entity.address + offsets_.weapon.clip_primary),
+                process_.read<std::int32_t>(entity.address + offsets_.weapon.reserve_ammo)
+            };
+            output.entities.push_back({std::move(info)});
+            break;
+        }
+        case CachedEntity::Kind::inferno: {
+            InfernoInfo info;
+            info.entity = entity.address;
+            info.position = BaseEntity(entity.address).position(*this);
+            const bool burning = process_.read<std::uint8_t>(
+                entity.address + offsets_.inferno.is_burning
+            ) != 0;
+            const auto count = process_.read<std::int32_t>(
+                entity.address + offsets_.inferno.fire_count
+            );
+            if (burning && count >= 0 && count <= 64) {
+                info.hull = process_.read_typed_vector<Vec3>(
+                    entity.address + offsets_.inferno.fire_positions, sizeof(Vec3),
+                    static_cast<std::size_t>(count)
+                );
+            }
+            output.entities.push_back({std::move(info)});
+            break;
+        }
+        case CachedEntity::Kind::smoke: {
+            GrenadeInfo info{entity.address, BaseEntity(entity.address).position(*this), "Smoke"};
+            output.entities.push_back({GrenadeEntity{GrenadeKind::smoke, std::move(info)}});
+            break;
+        }
+        case CachedEntity::Kind::molotov: {
+            MolotovInfo info;
+            info.entity = entity.address;
+            info.position = BaseEntity(entity.address).position(*this);
+            info.is_incendiary = process_.read<std::uint8_t>(
+                entity.address + offsets_.molotov.is_incendiary
+            ) != 0;
+            output.entities.push_back({std::move(info)});
+            break;
+        }
+        case CachedEntity::Kind::flashbang: {
+            GrenadeInfo info{entity.address, BaseEntity(entity.address).position(*this), "Flashbang"};
+            output.entities.push_back({GrenadeEntity{GrenadeKind::flashbang, std::move(info)}});
+            break;
+        }
+        case CachedEntity::Kind::he_grenade: {
+            GrenadeInfo info{entity.address, BaseEntity(entity.address).position(*this), "HE Grenade"};
+            output.entities.push_back({GrenadeEntity{GrenadeKind::he_grenade, std::move(info)}});
+            break;
+        }
+        case CachedEntity::Kind::decoy: {
+            GrenadeInfo info{entity.address, BaseEntity(entity.address).position(*this), "Decoy"};
+            output.entities.push_back({GrenadeEntity{GrenadeKind::decoy, std::move(info)}});
+            break;
+        }
+        case CachedEntity::Kind::chicken: {
+            ChickenInfo info;
+            const BaseEntity chicken(entity.address);
+            info.position = chicken.position(*this);
+            info.visible = false;
+            const auto node = chicken.game_scene_node(*this);
+            const auto bone_data = node == 0 ? 0 : process_.read<std::uintptr_t>(
+                node + offsets_.game_scene_node.model_state + 0x80
+            );
+            if (bone_data != 0) {
+                const auto positions = process_.read_typed_vector<Vec3>(bone_data, 32, 48);
+                constexpr std::array<ChickenBones, 22> chicken_bones{
+                    ChickenBones::pelvis, ChickenBones::spine0, ChickenBones::spine1,
+                    ChickenBones::neck0, ChickenBones::neck1, ChickenBones::neck2,
+                    ChickenBones::head, ChickenBones::clav_l, ChickenBones::wing0_l,
+                    ChickenBones::wing1_l, ChickenBones::wing2_l, ChickenBones::clav_r,
+                    ChickenBones::wing0_r, ChickenBones::wing1_r, ChickenBones::wing2_r,
+                    ChickenBones::leg0_l, ChickenBones::leg1_l, ChickenBones::leg2_l,
+                    ChickenBones::foot_l, ChickenBones::leg0_r, ChickenBones::leg1_r,
+                    ChickenBones::leg2_r
+                };
+                for (const auto bone : chicken_bones) {
+                    const auto index = static_cast<std::size_t>(bone);
+                    if (index < positions.size()) info.bones.emplace(bone, positions[index]);
+                }
+                if (static_cast<std::size_t>(ChickenBones::foot_r) < positions.size()) {
+                    info.bones.emplace(ChickenBones::foot_r,
+                        positions[static_cast<std::size_t>(ChickenBones::foot_r)]);
+                }
+            }
+            output.entities.push_back({std::move(info)});
+            break;
+        }
+        }
+    }
+
+    return true;
+}
+
+} // namespace deadlocked::win32
+
+#endif // _WIN32

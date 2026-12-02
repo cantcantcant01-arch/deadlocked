@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -49,6 +50,25 @@ public:
 
     [[nodiscard]] std::vector<std::byte> read_bytes(std::uintptr_t address, std::size_t length) const;
     [[nodiscard]] std::string read_string(std::uintptr_t address, std::size_t maximum_length = 1024) const;
+
+    template <typename T>
+        requires std::is_trivially_copyable_v<T>
+    [[nodiscard]] std::vector<T> read_typed_vector(
+        std::uintptr_t address, std::size_t stride, std::size_t count
+    ) const {
+        if (stride < sizeof(T) || count == 0 ||
+            count > std::numeric_limits<std::size_t>::max() / stride) {
+            return {};
+        }
+
+        const auto bytes = read_bytes(address, stride * count);
+        const auto available = bytes.size() / stride;
+        std::vector<T> result(available);
+        for (std::size_t i = 0; i < available; ++i) {
+            std::memcpy(&result[i], bytes.data() + i * stride, sizeof(T));
+        }
+        return result;
+    }
 
     template <typename T>
         requires std::is_trivially_copyable_v<T>
