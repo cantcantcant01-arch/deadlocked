@@ -110,7 +110,9 @@ std::optional<std::uintptr_t> Player::client_entity(
     const auto bucket_address = game.offsets_.interface.entity +
         sizeof(std::uintptr_t) * bucket_index;
     const auto bucket = game.process_.try_read<std::uintptr_t>(bucket_address);
-    if (!bucket || *bucket == 0) return std::nullopt;
+    if (!bucket || *bucket < 0x10000 || (*bucket >> 48U) != 0) {
+        return std::nullopt;
+    }
 
     const auto identity_size = game.offsets_.entity_identity.size;
     if (identity_size < 0x18 || identity_size > 0x1000 ||
@@ -522,6 +524,7 @@ PlayerData Player::make_data(
 bool GameReader::setup() {
     is_valid_ = false;
     memory_error_.clear();
+    process_ = Process{};
 
     auto process = Process::open(cs2::process_name, false);
     if (!process) {
@@ -548,7 +551,10 @@ bool GameReader::setup() {
         return false;
     }
 
-    if (offsets->interface.entity == 0 || offsets->direct.local_player == 0 ||
+    if (offsets->interface.entity < 0x10000 ||
+        (offsets->interface.entity >> 48U) != 0 ||
+        offsets->direct.local_player < 0x10000 ||
+        (offsets->direct.local_player >> 48U) != 0 ||
         offsets->entity_identity.size < 0x18 || offsets->entity_identity.size > 0x1000) {
         memory_error_ = L"CS2 returned incomplete or invalid entity-list offsets.";
         process_ = Process{};
@@ -590,6 +596,7 @@ void GameReader::cache_entities() {
     const auto bucket_bytes = process_.read_bytes(
         offsets_.interface.entity, sizeof(std::uintptr_t) * bucket_count
     );
+    if (bucket_bytes.size() != sizeof(std::uintptr_t) * bucket_count) return;
 
     for (std::size_t bucket = 0; bucket < bucket_count; ++bucket) {
         const auto bucket_pointer = read_buffer_value<std::uintptr_t>(
