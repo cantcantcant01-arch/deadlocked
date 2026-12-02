@@ -22,3 +22,9 @@ jobs:
         run: cargo check --workspace --all-targets
       - name: Build Deadlocked
         run: cargo build --release --bin deadlocked
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: deadlocked-windows-x64
+          path: target/release/deadlocked.exe
+          if-no-files-found: error
