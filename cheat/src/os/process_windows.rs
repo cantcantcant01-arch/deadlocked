@@ -47,10 +47,11 @@ impl Process {
             };
         }
 
-        let access = PROCESS_QUERY_INFORMATION
-            | PROCESS_VM_READ
-            | PROCESS_VM_WRITE
-            | PROCESS_VM_OPERATION;
+        let mut access = PROCESS_QUERY_INFORMATION | PROCESS_VM_READ;
+        #[cfg(not(feature = "read-only"))]
+        {
+            access |= PROCESS_VM_WRITE | PROCESS_VM_OPERATION;
+        }
         let handle = unsafe { OpenProcess(access, 0, pid as u32) };
 
         let mem_error = if handle.is_null() {
