@@ -1,0 +1,42 @@
+name: C++ port
+
+on:
+  push:
+    branches: [cpp-port]
+    paths:
+      - "cpp/**"
+      - ".github/workflows/cpp-port.yml"
+  pull_request:
+    branches: [cpp-port]
+    paths:
+      - "cpp/**"
+      - ".github/workflows/cpp-port.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows C++20 build and tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure x64
+        run: cmake -S cpp -B cpp/build -A x64
+      - name: Build Release
+        run: cmake --build cpp/build --config Release --parallel
+      - name: Run tests
+        run: ctest --test-dir cpp/build -C Release --output-on-failure
+
+  linux:
+    name: Cross-platform core build and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build cpp/build --parallel 2
+      - name: Run tests
+        run: ctest --test-dir cpp/build --output-on-failure
