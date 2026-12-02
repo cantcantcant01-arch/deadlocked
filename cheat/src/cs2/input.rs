@@ -1,9 +1,40 @@
+#[cfg(windows)]
+use std::sync::atomic::{AtomicU8, Ordering};
+
 use utils::DynamicBitSet;
 
 use crate::{
     cs2::{key_codes::KeyCode, offsets::Offsets},
     os::process::Process,
 };
+
+#[cfg(windows)]
+static WINDOWS_MOUSE_WHEEL_STATE: AtomicU8 = AtomicU8::new(0);
+
+#[cfg(windows)]
+const WHEEL_UP_BIT: u8 = 1 << 0;
+#[cfg(windows)]
+const WHEEL_DOWN_BIT: u8 = 1 << 1;
+
+#[cfg(windows)]
+pub(crate) fn record_mouse_wheel(delta: winit::event::MouseScrollDelta) {
+    let vertical = match delta {
+        winit::event::MouseScrollDelta::LineDelta(_, y) => y as f64,
+        winit::event::MouseScrollDelta::PixelDelta(position) => position.y,
+    };
+
+    let bit = if vertical > 0.0 {
+        WHEEL_UP_BIT
+    } else if vertical < 0.0 {
+        WHEEL_DOWN_BIT
+    } else {
+        0
+    };
+
+    if bit != 0 {
+        WINDOWS_MOUSE_WHEEL_STATE.fetch_or(bit, Ordering::Relaxed);
+    }
+}
 
 pub struct Input {
     previous_state: DynamicBitSet,
@@ -53,8 +84,6 @@ impl Input {
     }
 }
 
-
-
 #[cfg(windows)]
 fn windows_key_state() -> Vec<u8> {
     use strum::IntoEnumIterator;
@@ -70,6 +99,20 @@ fn windows_key_state() -> Vec<u8> {
             state[index / 8] |= 1 << (index % 8);
         }
     }
+
+    // Windows reports wheel movement as an event, not a held key state.
+    // Consume the raw wheel event collected by the Winit device-event handler.
+    let wheel_state = WINDOWS_MOUSE_WHEEL_STATE.swap(0, Ordering::AcqRel);
+    for (key, bit) in [
+        (KeyCode::MouseWheelUp, WHEEL_UP_BIT),
+        (KeyCode::MouseWheelDown, WHEEL_DOWN_BIT),
+    ] {
+        if wheel_state & bit != 0 {
+            let index = key.usize();
+            state[index / 8] |= 1 << (index % 8);
+        }
+    }
+
     state
 }
 

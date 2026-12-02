@@ -35,7 +35,7 @@ pub mod bvh;
 pub mod class;
 pub mod entity;
 mod features;
-mod input;
+pub(crate) mod input;
 pub mod key_codes;
 mod offsets;
 mod schema;

@@ -8,13 +8,12 @@ This branch is a separate Windows port-in-progress. The original Linux implement
 - The mouse backend uses Win32 `SendInput`; it does not need the original Linux `uinput` driver.
 - The GUI uses the Windows event loop and WGL.
 - The overlay gets the CS2 client-window bounds from Win32.
-- Windows hotkeys use `GetAsyncKeyState`.
+- Windows keyboard and mouse-button hotkeys use `GetAsyncKeyState`; mouse-wheel hotkeys use Winit raw device events.
 - The Windows SchemaSystem signature and TypeScope hash-table layout are separated from the Linux layout.
 - Windows signatures are provided for the local-player controller, view matrix, global variables, SchemaSystem, build number, physics-query interface, and surface-properties manager. The physics and surface signatures are optional: if a game update changes them, those dependent features are skipped instead of blocking startup.
 
 ## Known Windows limitations
 
-- Mouse-wheel keybinds are not yet detected by the Windows hotkey poller.
 - The map BVH/penetration data path depends on the optional physics and surface-property scans. If either scan fails on a particular CS2 build, those features will not be available; normal entity/schema features can still initialize.
 - Windows CI verifies compilation and tests, not live behavior inside CS2. The overlay, process reads, offsets, and feature behavior still need an actual Windows CS2 runtime check.
 - No anti-cheat bypass, stealth mechanism, or kernel driver is included. Do not assume that the program is undetectable or safe for a game account.

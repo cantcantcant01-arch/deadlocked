@@ -7,6 +7,8 @@ use std::{
 };
 
 use shared::{Data, SoundType};
+#[cfg(windows)]
+use winit::event::DeviceEvent;
 use utils::{Channel, Mutex};
 use winit::{
     application::ApplicationHandler,
@@ -314,6 +316,18 @@ impl ApplicationHandler for App {
             self.next_frame_time,
         ));
         self.gui.as_ref().unwrap().window().request_redraw();
+    }
+
+    #[cfg(windows)]
+    fn device_event(
+        &mut self,
+        _event_loop: &winit::event_loop::ActiveEventLoop,
+        _device_id: winit::event::DeviceId,
+        event: DeviceEvent,
+    ) {
+        if let DeviceEvent::MouseWheel { delta } = event {
+            crate::cs2::input::record_mouse_wheel(delta);
+        }
     }
 
     fn window_event(
