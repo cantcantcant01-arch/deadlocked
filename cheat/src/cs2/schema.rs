@@ -162,7 +162,7 @@ impl ModuleScope {
                 }
 
                 let data: usize = process.read(free_node + 0x10);
-                if process.data_range.contains(&data) {
+                if data != 0 {
                     insert_class(process, &mut classes, data);
                 }
                 free_node = process.read(free_node);
