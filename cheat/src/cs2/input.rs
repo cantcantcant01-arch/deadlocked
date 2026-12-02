@@ -54,6 +54,7 @@ impl Input {
 }
 
 
+
 #[cfg(windows)]
 fn windows_key_state() -> Vec<u8> {
     use strum::IntoEnumIterator;
@@ -64,22 +65,25 @@ fn windows_key_state() -> Vec<u8> {
         let Some(virtual_key) = windows_virtual_key(key) else {
             continue;
         };
-
-        let pressed = unsafe { GetAsyncKeyState(virtual_key) } as u16 & 0x8000 != 0;
-        if pressed {
+        if (unsafe { GetAsyncKeyState(virtual_key) } as u16 & 0x8000) != 0 {
             let index = key.usize();
             state[index / 8] |= 1 << (index % 8);
         }
     }
-
     state
 }
 
 #[cfg(windows)]
 fn windows_virtual_key(key: KeyCode) -> Option<i32> {
+    let index = key.usize();
+    if (KeyCode::Num0 as usize..=KeyCode::Num9 as usize).contains(&index) {
+        return Some(0x30 + index as i32 - KeyCode::Num0 as i32);
+    }
+    if (KeyCode::A as usize..=KeyCode::Z as usize).contains(&index) {
+        return Some(0x41 + index as i32 - KeyCode::A as i32);
+    }
+
     Some(match key {
-        KeyCode::Num0..=KeyCode::Num9 => 0x30 + key.usize() as i32 - KeyCode::Num0 as i32,
-        KeyCode::A..=KeyCode::Z => 0x41 + key.usize() as i32 - KeyCode::A as i32,
         KeyCode::Space => 0x20,
         KeyCode::Backspace => 0x08,
         KeyCode::Tab => 0x09,
@@ -97,7 +101,41 @@ fn windows_virtual_key(key: KeyCode) -> Option<i32> {
         KeyCode::Mouse4 => 0x05,
         KeyCode::Mouse5 => 0x06,
         KeyCode::None | KeyCode::MouseWheelUp | KeyCode::MouseWheelDown => return None,
+        KeyCode::Num0
+        | KeyCode::Num1
+        | KeyCode::Num2
+        | KeyCode::Num3
+        | KeyCode::Num4
+        | KeyCode::Num5
+        | KeyCode::Num6
+        | KeyCode::Num7
+        | KeyCode::Num8
+        | KeyCode::Num9
+        | KeyCode::A
+        | KeyCode::B
+        | KeyCode::C
+        | KeyCode::D
+        | KeyCode::E
+        | KeyCode::F
+        | KeyCode::G
+        | KeyCode::H
+        | KeyCode::I
+        | KeyCode::J
+        | KeyCode::K
+        | KeyCode::L
+        | KeyCode::M
+        | KeyCode::N
+        | KeyCode::O
+        | KeyCode::P
+        | KeyCode::Q
+        | KeyCode::R
+        | KeyCode::S
+        | KeyCode::T
+        | KeyCode::U
+        | KeyCode::V
+        | KeyCode::W
+        | KeyCode::X
+        | KeyCode::Y
+        | KeyCode::Z => unreachable!("alphanumeric keys were handled above"),
     })
 }
-
-
