@@ -129,9 +129,37 @@ std::optional<std::uintptr_t> Player::client_entity(
 std::optional<std::uintptr_t> Player::entity_from_handle(
     const GameReader& game, const std::int32_t handle
 ) {
-    if (handle == -1) return std::nullopt;
-    const auto index = static_cast<std::size_t>(static_cast<std::uint32_t>(handle) & 0x7FFFU);
-    return client_entity(game, index);
+    if (handle == 0 || handle == -1 || game.offsets_.entity_identity.size < 0x18) {
+        return std::nullopt;
+    }
+
+    const auto raw_handle = static_cast<std::uint32_t>(handle);
+    const auto index = static_cast<std::size_t>(raw_handle & 0x7FFFU);
+    constexpr std::size_t maximum_entities = 64 * 512;
+    if (index >= maximum_entities) return std::nullopt;
+
+    const auto entity = client_entity(game, index);
+    if (!entity) return std::nullopt;
+
+    const auto bucket_index = index >> 9;
+    const auto index_in_bucket = index & 0x1FF;
+    const auto bucket_address = game.offsets_.interface.entity +
+        sizeof(std::uintptr_t) * bucket_index;
+    const auto bucket = game.process_.try_read<std::uintptr_t>(bucket_address);
+    if (!bucket || *bucket < 0x10000 || (*bucket >> 48U) != 0) {
+        return std::nullopt;
+    }
+
+    const auto identity_size = game.offsets_.entity_identity.size;
+    if (index_in_bucket > (std::numeric_limits<std::uintptr_t>::max() - *bucket) /
+            identity_size) {
+        return std::nullopt;
+    }
+
+    const auto identity = *bucket + identity_size * index_in_bucket;
+    const auto stored_handle = game.process_.try_read<std::uint32_t>(identity + 0x10);
+    if (!stored_handle || *stored_handle != raw_handle) return std::nullopt;
+    return entity;
 }
 
 std::optional<Player> Player::local(const GameReader& game) {
@@ -245,13 +273,11 @@ std::optional<std::uintptr_t> Player::weapon_address(const GameReader& game) con
     );
     if (services == 0) return std::nullopt;
 
-    const auto handle = game.process_.read<std::int32_t>(
+    const auto handle = game.process_.try_read<std::int32_t>(
         services + game.offsets_.weapon_services.active_weapon
     );
-    if (handle == 0 || handle == -1) return std::nullopt;
-
-    const auto index = static_cast<std::size_t>(static_cast<std::uint32_t>(handle) & 0xFFFU);
-    return client_entity(game, index);
+    if (!handle) return std::nullopt;
+    return entity_from_handle(game, *handle);
 }
 
 Weapon Player::weapon(const GameReader& game) const {
@@ -292,10 +318,9 @@ std::vector<Weapon> Player::all_weapons(const GameReader& game) const {
     if (list == 0) return result;
 
     for (std::int32_t i = 0; i < length; ++i) {
-        const auto handle = game.process_.read<std::int32_t>(list + 0x04 * i);
-        if (handle == 0 || handle == -1) continue;
-        const auto index = static_cast<std::size_t>(static_cast<std::uint32_t>(handle) & 0xFFFU);
-        const auto address = client_entity(game, index);
+        const auto handle = game.process_.try_read<std::int32_t>(list + 0x04 * i);
+        if (!handle) continue;
+        const auto address = entity_from_handle(game, *handle);
         if (!address) continue;
         const auto item_address = *address + game.offsets_.weapon.attribute_manager +
             game.offsets_.weapon.item + game.offsets_.econ_item_view.item_definition_index;
