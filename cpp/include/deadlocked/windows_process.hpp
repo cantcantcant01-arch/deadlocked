@@ -72,13 +72,24 @@ public:
 
     template <typename T>
         requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] T read(std::uintptr_t address) const {
-        T value{};
-        const auto bytes = read_bytes(address, sizeof(T));
-        if (bytes.size() == sizeof(T)) {
-            std::memcpy(&value, bytes.data(), sizeof(T));
+    [[nodiscard]] std::optional<T> try_read(std::uintptr_t address) const {
+        if (address == 0 ||
+            sizeof(T) - 1 > std::numeric_limits<std::uintptr_t>::max() - address) {
+            return std::nullopt;
         }
+
+        const auto bytes = read_bytes(address, sizeof(T));
+        if (bytes.size() != sizeof(T)) return std::nullopt;
+
+        T value{};
+        std::memcpy(&value, bytes.data(), sizeof(T));
         return value;
+    }
+
+    template <typename T>
+        requires std::is_trivially_copyable_v<T>
+    [[nodiscard]] T read(std::uintptr_t address) const {
+        return try_read<T>(address).value_or(T{});
     }
 
     template <typename T>
