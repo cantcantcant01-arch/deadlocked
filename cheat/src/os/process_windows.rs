@@ -295,7 +295,20 @@ impl Process {
             return None;
         }
 
-        if let Some(offset) = scan_normal(&bytes, &mask, &module) {
+        #[cfg(target_arch = "x86_64")]
+        let match_offset = if bytes.len() <= 32
+            && mask[0] == 0xFF
+            && is_x86_feature_detected!("avx2")
+        {
+            scan_simd(&bytes, &mask, &module)
+        } else {
+            scan_normal(&bytes, &mask, &module)
+        };
+
+        #[cfg(not(target_arch = "x86_64"))]
+        let match_offset = scan_normal(&bytes, &mask, &module);
+
+        if let Some(offset) = match_offset {
             return Some(base_address + offset);
         }
 
@@ -496,6 +509,49 @@ fn scan_normal(bytes: &[u8], mask: &[u8], module: &[u8]) -> Option<usize> {
             }
         }
         return Some(start);
+    }
+
+    None
+}
+
+
+#[cfg(target_arch = "x86_64")]
+fn scan_simd(bytes: &[u8], mask: &[u8], module: &[u8]) -> Option<usize> {
+    use std::arch::x86_64::{
+        __m256i, _mm256_and_si256, _mm256_loadu_si256, _mm256_testz_si256, _mm256_xor_si256,
+    };
+
+    let pattern_length = bytes.len();
+    if pattern_length == 0 || pattern_length > 32 || module.len() < 32 {
+        return None;
+    }
+    assert_eq!(mask.len(), pattern_length);
+    if mask[0] != 0xFF {
+        return scan_normal(bytes, mask, module);
+    }
+
+    let stop_index = module.len() - 32;
+
+    let mut pattern_padded = [0u8; 32];
+    let mut mask_padded = [0u8; 32];
+    pattern_padded[..pattern_length].copy_from_slice(bytes);
+    mask_padded[..pattern_length].copy_from_slice(mask);
+
+    let pattern = unsafe { _mm256_loadu_si256(pattern_padded.as_ptr().cast::<__m256i>()) };
+    let mask = unsafe { _mm256_loadu_si256(mask_padded.as_ptr().cast::<__m256i>()) };
+
+    for index in 0..=stop_index {
+        if module[index] != bytes[0] {
+            continue;
+        }
+        let module_bytes =
+            unsafe { _mm256_loadu_si256(module.as_ptr().add(index).cast::<__m256i>()) };
+        let pattern_xor = unsafe { _mm256_xor_si256(module_bytes, pattern) };
+        let masked = unsafe { _mm256_and_si256(pattern_xor, mask) };
+
+        if unsafe { _mm256_testz_si256(masked, masked) } == 1 {
+            return Some(index);
+        }
     }
 
     None
