@@ -1,30 +1,32 @@
 # Windows port status
 
-This branch contains the initial native Windows platform layer for Deadlocked.
+This branch is a separate Windows port-in-progress. The original Linux implementation remains on the `rust` branch.
 
-## Changes in this branch
+## Windows platform work
 
-- Adds a Windows process backend using documented Win32 process and module-enumeration APIs.
-- Adds a Windows mouse backend using the documented \`SendInput\` API. No third-party virtual-mouse driver is required.
-- Selects Windows or Linux platform modules with conditional compilation.
-- Enables the WGL graphics backend and the native Windows event loop.
-- Keeps the original Linux implementation on the \`rust\` branch.
+- Native process discovery and memory access use Win32 process/module APIs.
+- The mouse backend uses Win32 `SendInput`; it does not need the original Linux `uinput` driver.
+- The GUI uses the Windows event loop and WGL.
+- The overlay gets the CS2 client-window bounds from Win32.
+- Windows hotkeys use `GetAsyncKeyState`.
+- The Windows SchemaSystem signature and TypeScope hash-table layout are separated from the Linux layout.
+- Windows signatures are provided for the local-player controller, view matrix, global variables, SchemaSystem, build number, physics-query interface, and surface-properties manager. The physics and surface signatures are optional: if a game update changes them, those dependent features are skipped instead of blocking startup.
 
-## Important compatibility status
+## Known Windows limitations
 
-This is an **experimental port in progress**, not a verified working Windows CS2 build.
+- Mouse-wheel keybinds are not yet detected by the Windows hotkey poller.
+- The map BVH/penetration data path depends on the optional physics and surface-property scans. If either scan fails on a particular CS2 build, those features will not be available; normal entity/schema features can still initialize.
+- Windows CI verifies compilation and tests, not live behavior inside CS2. The overlay, process reads, offsets, and feature behavior still need an actual Windows CS2 runtime check.
+- No anti-cheat bypass, stealth mechanism, or kernel driver is included. Do not assume that the program is undetectable or safe for a game account.
 
-The original project's memory signatures and offset discovery were written for the Linux CS2 binaries. Windows uses different PE modules and binary layouts. The existing signature patterns in the shared game logic still need Windows-specific validation and adaptation. A successful Rust compilation would only verify the Windows platform code; it would not prove that the game data is read correctly or that any feature works in CS2.
+## Windows CI
 
-No anti-cheat bypass or kernel driver is included. Do not assume that running this branch is undetectable or safe for a game account.
+The workflow on this branch runs:
 
-## Build check
-
-On a Windows machine with the stable Rust toolchain installed:
-
-\`\`\`powershell
+```powershell
 cargo check --workspace --all-targets
+cargo test --workspace --all-targets
 cargo build --release --bin deadlocked
-\`\`\`
+```
 
-The GitHub Actions workflow on this branch runs these checks on \`windows-latest\`.
+A successful build means the Windows source compiles; it does not by itself verify the current game signatures or prove every in-game feature works.
