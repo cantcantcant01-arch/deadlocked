@@ -5,6 +5,7 @@ use utils::{
     Channel, Mutex,
     log::{Level, LoggerOptions},
 };
+#[cfg(target_os = "linux")]
 use winit::platform::x11::EventLoopBuilderExtX11;
 
 use crate::{config::BASE_PATH, parser::clear_cache, ui::app::App};
@@ -24,8 +25,8 @@ mod radar;
 mod ui;
 mod update;
 
-#[cfg(not(target_os = "linux"))]
-compile_error!("only linux is supported.");
+#[cfg(not(any(target_os = "linux", windows)))]
+compile_error!("only Linux and Windows are supported.");
 
 fn main() {
     let debug = std::env::args().any(|arg| arg == "--debug");
@@ -56,7 +57,17 @@ fn main() {
         radar::Radar::new(channel_radar, data_radar).run();
     });
 
-    let event_loop = match winit::event_loop::EventLoop::builder().with_x11().build() {
+    let event_loop_result = {
+        #[cfg(target_os = "linux")]
+        {
+            winit::event_loop::EventLoop::builder().with_x11().build()
+        }
+        #[cfg(windows)]
+        {
+            winit::event_loop::EventLoop::builder().build()
+        }
+    };
+    let event_loop = match event_loop_result {
         Ok(event_loop) => event_loop,
         Err(err) => {
             utils::error!("failed to create event loop: {err}");
