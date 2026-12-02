@@ -85,6 +85,9 @@ int main() {
     assert(config.aim.weapons.size() > 60);
     assert(config.hud.hitmarker.enabled);
     assert(config.radar.enabled);
+    static_assert(static_cast<std::uint16_t>(KeyCode::num0) == 1);
+    static_assert(static_cast<std::uint16_t>(KeyCode::x) == 34);
+    static_assert(static_cast<std::uint16_t>(KeyCode::mouse_wheel_down) == 323);
     assert(weapon_config(config.aim, Weapon::ak47).aimbot.enabled);
     return 0;
 }

@@ -4,6 +4,7 @@
 
 #include "deadlocked/offsets.hpp"
 #include "deadlocked/shared.hpp"
+#include "deadlocked/windows_input.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -105,6 +106,9 @@ public:
     [[nodiscard]] bool valid() const;
     [[nodiscard]] const std::wstring& memory_error() const noexcept { return memory_error_; }
     [[nodiscard]] bool update(Data& output);
+    [[nodiscard]] bool key_pressed(KeyCode key) const noexcept { return input_.is_pressed(key); }
+    [[nodiscard]] bool key_just_pressed(KeyCode key) const noexcept { return input_.just_pressed(key); }
+    static void record_mouse_wheel(int delta) noexcept { InputState::record_mouse_wheel(delta); }
 
 private:
     friend class BaseEntity;
@@ -134,6 +138,7 @@ private:
     );
 
     Process process_;
+    InputState input_;
     Offsets offsets_{};
     bool is_valid_{};
     std::wstring memory_error_;

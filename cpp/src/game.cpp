@@ -674,6 +674,8 @@ bool GameReader::update(Data& output) {
     output.map_build_date.clear();
     output.bvh_available = false;
 
+    input_.update();
+
     if (!valid()) {
         output.in_game = false;
         output.weapon = Weapon::none;
