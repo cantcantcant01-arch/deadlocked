@@ -2,16 +2,41 @@
 #define NOMINMAX
 #include <windows.h>
 
+#include "deadlocked/app_preferences.hpp"
+
+#include <array>
+#include <filesystem>
+#include <string>
+
 namespace {
+
+using deadlocked::app::UiPreferences;
 
 constexpr wchar_t kWindowClass[] = L"DeadlockedDesktopWindow";
 constexpr COLORREF kBackground = RGB(16, 19, 27);
+constexpr COLORREF kSidebar = RGB(20, 24, 33);
 constexpr COLORREF kPanel = RGB(27, 32, 43);
 constexpr COLORREF kPanelEdge = RGB(48, 57, 73);
 constexpr COLORREF kText = RGB(238, 242, 248);
 constexpr COLORREF kMuted = RGB(157, 169, 187);
-constexpr COLORREF kAccent = RGB(104, 190, 155);
 constexpr COLORREF kWarning = RGB(235, 188, 112);
+constexpr std::array<COLORREF, 3> kAccents{
+    RGB(104, 190, 155), RGB(105, 160, 240), RGB(178, 132, 235)
+};
+
+enum class Page { overview, preferences, about };
+
+UiPreferences g_preferences{};
+std::filesystem::path g_preferences_file;
+Page g_page{Page::overview};
+std::wstring g_status{L"Default preferences loaded"};
+
+[[nodiscard]] COLORREF accent_color() noexcept {
+    const auto index = g_preferences.accent_variant < kAccents.size()
+        ? g_preferences.accent_variant
+        : 0;
+    return kAccents[index];
+}
 
 void draw_text(
     HDC dc,
@@ -25,7 +50,6 @@ void draw_text(
         font_height, 0, 0, 0, font_weight, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
         CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-
     const HGDIOBJ previous_font = SelectObject(dc, font);
     const int previous_mode = SetBkMode(dc, TRANSPARENT);
     const COLORREF previous_color = SetTextColor(dc, color);
@@ -39,108 +63,266 @@ void draw_text(
     DeleteObject(font);
 }
 
-void draw_card(
-    HDC dc,
-    int left,
-    int top,
-    int right,
-    int bottom,
-    const wchar_t* heading,
-    const wchar_t* detail,
-    COLORREF detail_color) {
+void fill_rect(HDC dc, const RECT& bounds, COLORREF color) {
+    HBRUSH brush = CreateSolidBrush(color);
+    FillRect(dc, &bounds, brush);
+    DeleteObject(brush);
+}
+
+void draw_panel(HDC dc, const RECT& bounds) {
     HBRUSH brush = CreateSolidBrush(kPanel);
     HPEN pen = CreatePen(PS_SOLID, 1, kPanelEdge);
-    const HGDIOBJ previous_brush = SelectObject(dc, brush);
-    const HGDIOBJ previous_pen = SelectObject(dc, pen);
+    const HGDIOBJ old_brush = SelectObject(dc, brush);
+    const HGDIOBJ old_pen = SelectObject(dc, pen);
+    RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom, 14, 14);
+    SelectObject(dc, old_pen);
+    SelectObject(dc, old_brush);
+    DeleteObject(pen);
+    DeleteObject(brush);
+}
 
-    RoundRect(dc, left, top, right, bottom, 16, 16);
+void draw_navigation_item(HDC dc, const RECT& bounds, const wchar_t* label, bool selected) {
+    if (selected) {
+        RECT highlight = bounds;
+        highlight.right -= 14;
+        fill_rect(dc, highlight, RGB(37, 47, 59));
+        RECT marker{bounds.left, bounds.top + 8, bounds.left + 3, bounds.bottom - 8};
+        fill_rect(dc, marker, accent_color());
+    }
+    RECT text_bounds = bounds;
+    text_bounds.left += 18;
+    draw_text(dc, text_bounds, label, 16, selected ? FW_SEMIBOLD : FW_NORMAL,
+              selected ? kText : kMuted);
+}
 
-    SelectObject(dc, previous_pen);
-    SelectObject(dc, previous_brush);
+void draw_toggle(HDC dc, const RECT& bounds, const wchar_t* heading,
+                 const wchar_t* description, bool enabled) {
+    draw_panel(dc, bounds);
+    RECT title{bounds.left + 20, bounds.top + 11, bounds.right - 100, bounds.top + 37};
+    RECT detail{bounds.left + 20, bounds.top + 39, bounds.right - 100, bounds.bottom - 8};
+    draw_text(dc, title, heading, 16, FW_SEMIBOLD, kText);
+    draw_text(dc, detail, description, 13, FW_NORMAL, kMuted);
+
+    RECT switch_bounds{bounds.right - 76, bounds.top + 20, bounds.right - 22, bounds.top + 48};
+    const COLORREF switch_color = enabled ? accent_color() : RGB(67, 76, 91);
+    HBRUSH brush = CreateSolidBrush(switch_color);
+    HPEN pen = CreatePen(PS_NULL, 0, switch_color);
+    const HGDIOBJ old_brush = SelectObject(dc, brush);
+    const HGDIOBJ old_pen = SelectObject(dc, pen);
+    RoundRect(dc, switch_bounds.left, switch_bounds.top,
+              switch_bounds.right, switch_bounds.bottom, 14, 14);
+    SelectObject(dc, old_pen);
+    SelectObject(dc, old_brush);
     DeleteObject(pen);
     DeleteObject(brush);
 
-    RECT heading_bounds{left + 20, top + 18, right - 18, top + 48};
-    RECT detail_bounds{left + 20, top + 54, right - 18, bottom - 16};
-    draw_text(dc, heading_bounds, heading, 17, FW_SEMIBOLD, kMuted);
-    draw_text(dc, detail_bounds, detail, 22, FW_SEMIBOLD, detail_color);
+    const int knob_x = enabled ? switch_bounds.right - 24 : switch_bounds.left + 10;
+    RECT knob{knob_x, switch_bounds.top + 4, knob_x + 20, switch_bounds.bottom - 4};
+    HBRUSH knob_brush = CreateSolidBrush(RGB(245, 247, 250));
+    const HGDIOBJ old_knob = SelectObject(dc, knob_brush);
+    Ellipse(dc, knob.left, knob.top, knob.right, knob.bottom);
+    SelectObject(dc, old_knob);
+    DeleteObject(knob_brush);
+}
+
+void draw_page(HDC dc, const RECT& client) {
+    const int content_left = 222;
+    const int content_right = client.right - 32;
+
+    if (g_page == Page::overview) {
+        RECT heading{content_left, 34, content_right, 76};
+        RECT subheading{content_left, 78, content_right, 108};
+        draw_text(dc, heading, L"Overview", 29, FW_BOLD, kText);
+        draw_text(dc, subheading, L"Windows desktop development build", 15, FW_NORMAL, kMuted);
+
+        const int gap = 14;
+        const int card_width = (content_right - content_left - gap * 2) / 3;
+        const int top = 142;
+        const int bottom = 262;
+        const std::array<const wchar_t*, 3> names{L"DESKTOP APP", L"GAME CONNECTION", L"FEATURES"};
+        const std::array<const wchar_t*, 3> values{L"Running", L"Not connected", L"Scaffold only"};
+        const std::array<COLORREF, 3> colors{accent_color(), kWarning, kWarning};
+
+        for (int index = 0; index < 3; ++index) {
+            RECT card{
+                content_left + index * (card_width + gap), top,
+                content_left + index * (card_width + gap) + card_width, bottom
+            };
+            draw_panel(dc, card);
+            RECT title{card.left + 16, card.top + 16, card.right - 12, card.top + 42};
+            RECT value{card.left + 16, card.top + 52, card.right - 12, card.bottom - 12};
+            draw_text(dc, title, names[index], 12, FW_BOLD, kMuted);
+            draw_text(dc, value, values[index], 19, FW_SEMIBOLD, colors[index]);
+        }
+
+        RECT note{content_left, 284, content_right, client.bottom - 28};
+        draw_panel(dc, note);
+        RECT note_title{note.left + 20, note.top + 18, note.right - 16, note.top + 48};
+        RECT note_body{note.left + 20, note.top + 56, note.right - 20, note.bottom - 18};
+        draw_text(dc, note_title, L"Current milestone", 17, FW_SEMIBOLD, kText);
+        draw_text(
+            dc, note_body,
+            L"The desktop shell is running and its local interface preferences can be saved. "
+            L"It does not attach to CS2, inspect game memory, draw an in-game overlay, or "
+            L"implement game features.",
+            15, FW_NORMAL, kMuted, DT_LEFT | DT_TOP | DT_WORDBREAK);
+        return;
+    }
+
+    if (g_page == Page::preferences) {
+        RECT heading{content_left, 34, content_right, 76};
+        RECT subheading{content_left, 78, content_right, 108};
+        draw_text(dc, heading, L"Preferences", 29, FW_BOLD, kText);
+        draw_text(dc, subheading, L"These settings affect the desktop interface only", 15, FW_NORMAL, kMuted);
+
+        RECT compact{content_left, 142, content_right, 212};
+        RECT diagnostics{content_left, 226, content_right, 296};
+        RECT accent{content_left, 310, content_right, 380};
+        draw_toggle(dc, compact, L"Compact layout",
+                    L"Use tighter spacing in the desktop interface",
+                    g_preferences.compact_layout);
+        draw_toggle(dc, diagnostics, L"Show diagnostics",
+                    L"Show build and connection information on the overview",
+                    g_preferences.show_diagnostics);
+
+        draw_panel(dc, accent);
+        RECT accent_title{accent.left + 20, accent.top + 11, accent.right - 20, accent.top + 36};
+        RECT accent_detail{accent.left + 20, accent.top + 39, accent.right - 115, accent.bottom - 8};
+        draw_text(dc, accent_title, L"Accent color", 16, FW_SEMIBOLD, kText);
+        const std::array<const wchar_t*, 3> accent_names{L"Mint", L"Blue", L"Violet"};
+        draw_text(dc, accent_detail, accent_names[g_preferences.accent_variant],
+                  13, FW_NORMAL, kMuted);
+        RECT swatch{accent.right - 78, accent.top + 18, accent.right - 30, accent.bottom - 18};
+        fill_rect(dc, swatch, accent_color());
+
+        RECT save_button{content_left, 402, content_left + 176, 450};
+        fill_rect(dc, save_button, accent_color());
+        RECT save_text = save_button;
+        draw_text(dc, save_text, L"Save preferences", 14, FW_BOLD, RGB(12, 19, 23));
+
+        RECT status{content_left + 192, 402, content_right, 450};
+        draw_text(dc, status, g_status.c_str(), 13, FW_NORMAL, kMuted);
+        return;
+    }
+
+    RECT heading{content_left, 34, content_right, 76};
+    RECT subheading{content_left, 78, content_right, 108};
+    draw_text(dc, heading, L"About", 29, FW_BOLD, kText);
+    draw_text(dc, subheading, L"Project status and limitations", 15, FW_NORMAL, kMuted);
+
+    RECT body{content_left, 142, content_right, client.bottom - 28};
+    draw_panel(dc, body);
+    RECT body_title{body.left + 20, body.top + 20, body.right - 20, body.top + 52};
+    RECT body_text{body.left + 20, body.top + 64, body.right - 20, body.bottom - 18};
+    draw_text(dc, body_title, L"Development build", 18, FW_SEMIBOLD, kText);
+    draw_text(
+        dc, body_text,
+        L"This application is an early native Windows UI scaffold for the C++ port. "
+        L"The existing cross-platform core and Windows reader code are separate from "
+        L"this window. The application is not a finished CS2 client and does not include "
+        L"an anti-cheat bypass, stealth component, or kernel driver.",
+        15, FW_NORMAL, kMuted, DT_LEFT | DT_TOP | DT_WORDBREAK);
+}
+
+[[nodiscard]] std::filesystem::path preferences_path() {
+    wchar_t* app_data = nullptr;
+    const DWORD length = GetEnvironmentVariableW(L"APPDATA", nullptr, 0);
+    if (length == 0) {
+        return std::filesystem::temp_directory_path() / L"Deadlocked" / L"ui.ini";
+    }
+    std::wstring value(length, L'\0');
+    const DWORD written = GetEnvironmentVariableW(L"APPDATA", value.data(), length);
+    if (written == 0 || written >= length) {
+        return std::filesystem::temp_directory_path() / L"Deadlocked" / L"ui.ini";
+    }
+    value.resize(written);
+    return std::filesystem::path(value) / L"Deadlocked" / L"ui.ini";
+}
+
+void save_preferences() {
+    std::string error;
+    if (deadlocked::app::save_ui_preferences(g_preferences_file, g_preferences, &error)) {
+        g_status = L"Saved to your Windows AppData folder";
+    } else {
+        g_status = L"Could not save preferences";
+    }
+}
+
+[[nodiscard]] bool contains(const RECT& bounds, POINT point) noexcept {
+    return point.x >= bounds.left && point.x < bounds.right &&
+           point.y >= bounds.top && point.y < bounds.bottom;
 }
 
 LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l_param) {
     switch (message) {
     case WM_GETMINMAXINFO: {
         auto* limits = reinterpret_cast<MINMAXINFO*>(l_param);
-        limits->ptMinTrackSize.x = 720;
-        limits->ptMinTrackSize.y = 520;
+        limits->ptMinTrackSize.x = 760;
+        limits->ptMinTrackSize.y = 540;
         return 0;
     }
     case WM_ERASEBKGND:
         return 1;
+    case WM_LBUTTONDOWN: {
+        const POINT point{GET_X_LPARAM(l_param), GET_Y_LPARAM(l_param)};
+        if (point.x < 190) {
+            if (point.y >= 116 && point.y < 164) {
+                g_page = Page::overview;
+            } else if (point.y >= 174 && point.y < 222) {
+                g_page = Page::preferences;
+            } else if (point.y >= 232 && point.y < 280) {
+                g_page = Page::about;
+            }
+        } else if (g_page == Page::preferences) {
+            RECT compact{222, 142, 10000, 212};
+            RECT diagnostics{222, 226, 10000, 296};
+            RECT accent{222, 310, 10000, 380};
+            RECT save{222, 402, 398, 450};
+            if (contains(compact, point)) {
+                g_preferences.compact_layout = !g_preferences.compact_layout;
+                g_status = L"Unsaved changes";
+            } else if (contains(diagnostics, point)) {
+                g_preferences.show_diagnostics = !g_preferences.show_diagnostics;
+                g_status = L"Unsaved changes";
+            } else if (contains(accent, point)) {
+                g_preferences.accent_variant =
+                    static_cast<std::uint8_t>((g_preferences.accent_variant + 1) % kAccents.size());
+                g_status = L"Unsaved changes";
+            } else if (contains(save, point)) {
+                save_preferences();
+            }
+        }
+        InvalidateRect(window, nullptr, FALSE);
+        return 0;
+    }
     case WM_PAINT: {
         PAINTSTRUCT paint{};
         HDC dc = BeginPaint(window, &paint);
-
         RECT client{};
         GetClientRect(window, &client);
-        HBRUSH background = CreateSolidBrush(kBackground);
-        FillRect(dc, &client, background);
-        DeleteObject(background);
+        fill_rect(dc, client, kBackground);
 
-        RECT accent_bar{32, 30, 38, 88};
-        HBRUSH accent = CreateSolidBrush(kAccent);
-        FillRect(dc, &accent_bar, accent);
-        DeleteObject(accent);
+        RECT sidebar{0, 0, 190, client.bottom};
+        fill_rect(dc, sidebar, kSidebar);
 
-        RECT title{58, 26, client.right - 32, 66};
-        RECT subtitle{60, 66, client.right - 32, 98};
-        draw_text(dc, title, L"Deadlocked", 31, FW_BOLD, kText);
-        draw_text(dc, subtitle, L"Windows desktop shell  /  C++20 development build",
-                  16, FW_NORMAL, kMuted);
+        RECT brand_mark{26, 28, 31, 68};
+        fill_rect(dc, brand_mark, accent_color());
+        RECT brand{46, 23, 176, 66};
+        RECT version{47, 60, 176, 84};
+        draw_text(dc, brand, L"Deadlocked", 19, FW_BOLD, kText);
+        draw_text(dc, version, L"WINDOWS / C++20", 10, FW_BOLD, kMuted);
 
-        RECT section{34, 120, client.right - 34, 150};
-        draw_text(dc, section, L"BUILD STATUS", 15, FW_BOLD, kMuted);
+        RECT nav_overview{14, 116, 190, 164};
+        RECT nav_preferences{14, 174, 190, 222};
+        RECT nav_about{14, 232, 190, 280};
+        draw_navigation_item(dc, nav_overview, L"Overview", g_page == Page::overview);
+        draw_navigation_item(dc, nav_preferences, L"Preferences", g_page == Page::preferences);
+        draw_navigation_item(dc, nav_about, L"About", g_page == Page::about);
 
-        const int left = 34;
-        const int gap = 16;
-        const int right = client.right - 34;
-        const int card_width = (right - left - gap * 2) / 3;
-        const int card_top = 160;
-        const int card_bottom = 284;
+        RECT footer{20, client.bottom - 56, 176, client.bottom - 18};
+        draw_text(dc, footer, L"Development build", 11, FW_NORMAL, kMuted);
 
-        draw_card(dc, left, card_top, left + card_width, card_bottom,
-                  L"WINDOWS APP", L"Running", kAccent);
-        draw_card(dc, left + card_width + gap, card_top,
-                  left + card_width * 2 + gap, card_bottom,
-                  L"GAME LINK", L"Not connected", kWarning);
-        draw_card(dc, left + (card_width + gap) * 2, card_top, right, card_bottom,
-                  L"FEATURE STATUS", L"Development", kWarning);
-
-        const int info_top = 310;
-        HBRUSH info_brush = CreateSolidBrush(kPanel);
-        HPEN info_pen = CreatePen(PS_SOLID, 1, kPanelEdge);
-        const HGDIOBJ old_brush = SelectObject(dc, info_brush);
-        const HGDIOBJ old_pen = SelectObject(dc, info_pen);
-        RoundRect(dc, left, info_top, right, client.bottom - 34, 16, 16);
-        SelectObject(dc, old_pen);
-        SelectObject(dc, old_brush);
-        DeleteObject(info_pen);
-        DeleteObject(info_brush);
-
-        RECT info_heading{left + 22, info_top + 18, right - 20, info_top + 48};
-        RECT info_body{left + 22, info_top + 56, right - 24, client.bottom - 58};
-        draw_text(dc, info_heading, L"WHAT THIS BUILD DOES", 17, FW_SEMIBOLD, kText);
-        draw_text(
-            dc,
-            info_body,
-            L"This is the first native Windows window for the C++ port. It confirms that "
-            L"the desktop application starts, but it is only a UI scaffold. It does not "
-            L"attach to CS2, read or change game memory, draw an in-game overlay, or "
-            L"implement gameplay features yet.",
-            17,
-            FW_NORMAL,
-            kMuted,
-            DT_LEFT | DT_TOP | DT_WORDBREAK);
-
+        draw_page(dc, client);
         EndPaint(window, &paint);
         return 0;
     }
@@ -155,6 +337,13 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
+    g_preferences_file = preferences_path();
+    std::string load_error;
+    g_preferences = deadlocked::app::load_ui_preferences(g_preferences_file, &load_error);
+    if (!load_error.empty()) {
+        g_status = L"Could not load saved preferences; using defaults";
+    }
+
     WNDCLASSEXW window_class{};
     window_class.cbSize = sizeof(window_class);
     window_class.style = CS_HREDRAW | CS_VREDRAW;
@@ -177,8 +366,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
         WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT,
         CW_USEDEFAULT,
-        940,
-        610,
+        1020,
+        650,
         nullptr,
         nullptr,
         instance,

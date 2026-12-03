@@ -15,23 +15,23 @@ original Rust branches remain as reference implementations and have not been rep
 - Native Windows keyboard/mouse polling, press-edge detection, wheel events, and SendInput
 - Initial player/entity cache and live game-data snapshot collection
 - First settings behaviors: ESP toggle, no-flash, FOV setting, smoke settings, and recoil control
-- Initial native Windows desktop shell (UI scaffold only)
-- CMake targets and initial shared-core tests
-- Windows and Linux CI workflow definition
+- Native Windows desktop shell with Overview, Preferences, and About pages
+- Saved UI preferences (compact layout, diagnostics visibility, and accent color)
+- Automated tests for UI preference defaults, persistence, replacement, and invalid values
+- Windows and Linux CI workflow with a downloadable Windows development artifact
 
 ## Still outstanding
 
-- BVH/map parsing and collision/line-of-sight/penetration system
-- Remaining gameplay feature modules, including aim, trigger, and grenade alignment
-- Full in-game overlay renderer and settings/configuration UI
-- TOML configuration load/save and error reporting
-- Audio playback and bundled asset/font loading
-- Radar communication, update mechanism, and companion TCP/WebSocket server
+- Complete overlay renderer and end-to-end app integration
+- TOML configuration load/save for the full application config (UI preferences are saved separately)
+- Remaining original client systems and their integration
+- BVH/map parsing and collision/line-of-sight systems
+- Radar communication and companion server
 - End-to-end runtime validation against the current CS2 build
 
-**This is not yet a finished replacement for the Rust client.** The Windows desktop executable
-is currently a standalone UI scaffold; it does not attach to CS2 or provide gameplay features.
-The ported game reader is not proof that current game signatures or live behavior work correctly.
+**This is not yet a finished replacement for the Rust client.** The Windows desktop application
+is still a UI scaffold and does not attach to CS2 or provide game features. The ported game reader
+is not proof that current game signatures or live behavior work correctly.
 
 ## Build on Windows
 
@@ -57,6 +57,9 @@ The console diagnostic executable is written to:
 cpp\build\Release\deadlocked_cpp.exe
 ```
 
+The Windows CI workflow publishes an artifact ZIP named
+`deadlocked-windows-development-build` after the Windows build and tests pass.
+
 To compile in read-only mode (disabling remote-process writes and recoil mouse movement):
 
 ```powershell
@@ -67,7 +70,3 @@ cmake --build cpp/build-readonly --config Release
 No anti-cheat bypass, stealth feature, or kernel driver is included. Windows process access
 may be denied by the operating system or game protections; the code does not try to circumvent
 those protections.
-
-## Downloadable Windows build
-
-After the Windows CI job succeeds, its Actions run contains an artifact ZIP named `deadlocked-windows-development-build` with `deadlocked_desktop.exe` and `deadlocked_cpp.exe`.

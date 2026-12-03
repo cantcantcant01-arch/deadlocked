@@ -9,6 +9,7 @@ add_library(deadlocked_shared
     src/shared.cpp
     src/math.cpp
     src/config.cpp
+    src/app_preferences.cpp
 )
 target_include_directories(deadlocked_shared PUBLIC include)
 target_compile_features(deadlocked_shared PUBLIC cxx_std_20)

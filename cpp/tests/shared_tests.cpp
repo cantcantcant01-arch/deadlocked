@@ -2,9 +2,12 @@
 #include "deadlocked/math.hpp"
 #include "deadlocked/config.hpp"
 #include "deadlocked/constants.hpp"
+#include "deadlocked/app_preferences.hpp"
 
 #include <cassert>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <string_view>
 
 int main() {
@@ -89,5 +92,41 @@ int main() {
     static_assert(static_cast<std::uint16_t>(KeyCode::x) == 34);
     static_assert(static_cast<std::uint16_t>(KeyCode::mouse_wheel_down) == 323);
     assert(weapon_config(config.aim, Weapon::ak47).aimbot.enabled);
+
+    const auto test_directory =
+        std::filesystem::temp_directory_path() / "deadlocked-ui-preferences-test";
+    const auto preferences_file = test_directory / "ui.ini";
+    std::error_code filesystem_error;
+    std::filesystem::remove_all(test_directory, filesystem_error);
+
+    auto loaded_preferences = app::load_ui_preferences(preferences_file);
+    assert(loaded_preferences == app::UiPreferences{});
+
+    app::UiPreferences saved_preferences{true, false, 2};
+    std::string preferences_error;
+    assert(app::save_ui_preferences(preferences_file, saved_preferences, &preferences_error));
+    assert(preferences_error.empty());
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(preferences_error.empty());
+    assert(loaded_preferences == saved_preferences);
+
+    app::UiPreferences updated_preferences{false, true, 1};
+    assert(app::save_ui_preferences(preferences_file, updated_preferences, &preferences_error));
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(loaded_preferences == updated_preferences);
+
+    {
+        std::ofstream invalid_file(preferences_file, std::ios::trunc);
+        assert(invalid_file.is_open());
+        invalid_file << "compact_layout=perhaps\n"
+                     << "show_diagnostics=false\n"
+                     << "accent_variant=99\n";
+    }
+    loaded_preferences = app::load_ui_preferences(preferences_file);
+    assert(!loaded_preferences.compact_layout);
+    assert(!loaded_preferences.show_diagnostics);
+    assert(loaded_preferences.accent_variant == 0);
+
+    std::filesystem::remove_all(test_directory, filesystem_error);
     return 0;
 }
