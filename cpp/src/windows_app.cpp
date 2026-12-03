@@ -245,7 +245,7 @@ void draw_page(HDC dc, const RECT& client) {
     RECT heading{content_left, 34, content_right, 76};
     RECT subheading{content_left, 78, content_right, 108};
     draw_text(dc, heading, L"About", 29, FW_BOLD, kText);
-    draw_text(dc, subheading, L"Project status and limitations", 15, FW_NORMAL, kMuted);
+    draw_text(dc, subheading, L"Project status, limitations, and keyboard shortcuts", 15, FW_NORMAL, kMuted);
 
     RECT body{content_left, 142, content_right, client.bottom - 28};
     draw_panel(dc, body);
@@ -257,7 +257,9 @@ void draw_page(HDC dc, const RECT& client) {
         L"This application is an early native Windows UI scaffold for the C++ port. "
         L"The CS2 status only checks whether cs2.exe appears in the Windows process list; "
         L"it does not open the game process or inspect its memory. The app is not a finished "
-        L"CS2 client and includes no anti-cheat bypass, stealth component, or kernel driver.",
+        L"CS2 client and includes no anti-cheat bypass, stealth component, or kernel driver.\n\n"
+        L"Keyboard shortcuts: Ctrl+1 Overview, Ctrl+2 Preferences, Ctrl+3 About, "
+        L"Ctrl+S save preferences, F5 refresh process status.",
         15, FW_NORMAL, kMuted, DT_LEFT | DT_TOP | DT_WORDBREAK);
 }
 
@@ -420,6 +422,30 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
             }
         }
         return 0;
+    case WM_KEYDOWN: {
+        const bool control_down = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        if (control_down && (w_param == '1' || w_param == '2' || w_param == '3')) {
+            const auto selected_page = static_cast<Page>(w_param - '1');
+            if (g_page != selected_page) {
+                g_page = selected_page;
+                g_preferences.last_page = static_cast<std::uint8_t>(g_page);
+                save_preferences();
+                InvalidateRect(window, nullptr, FALSE);
+            }
+            return 0;
+        }
+        if (control_down && w_param == 'S') {
+            save_preferences();
+            InvalidateRect(window, nullptr, FALSE);
+            return 0;
+        }
+        if (w_param == VK_F5) {
+            update_game_process_status();
+            InvalidateRect(window, nullptr, FALSE);
+            return 0;
+        }
+        break;
+    }
     case WM_LBUTTONDOWN: {
         const POINT point{GET_X_LPARAM(l_param), GET_Y_LPARAM(l_param)};
         if (point.x < 190) {
