@@ -155,6 +155,35 @@ int main() {
     assert(preferences_error.empty());
     assert(loaded_preferences == updated_preferences);
 
+    assert(!app::save_ui_preferences({}, updated_preferences, &preferences_error));
+    assert(!preferences_error.empty());
+    preferences_error.clear();
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(preferences_error.empty());
+    assert(loaded_preferences == updated_preferences);
+
+    {
+        std::ofstream duplicate_file(preferences_file, std::ios::trunc);
+        assert(duplicate_file.is_open());
+        duplicate_file << "accent_variant=1\n"
+                       << "accent_variant=2\n";
+    }
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(!preferences_error.empty());
+    assert(loaded_preferences == app::UiPreferences{});
+    preferences_error.clear();
+
+    {
+        std::ofstream invalid_dimensions_file(preferences_file, std::ios::trunc);
+        assert(invalid_dimensions_file.is_open());
+        invalid_dimensions_file << "window_width=500\n"
+                                << "window_height=768\n";
+    }
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(!preferences_error.empty());
+    assert(loaded_preferences == app::UiPreferences{});
+    preferences_error.clear();
+
     {
         std::ofstream invalid_file(preferences_file, std::ios::trunc);
         assert(invalid_file.is_open());
