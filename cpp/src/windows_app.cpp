@@ -233,9 +233,20 @@ void draw_page(HDC dc, const RECT& client) {
 
         RECT profile_heading{content_left, 458, content_right, 476};
         draw_text(dc, profile_heading, L"Profile tools", 12, FW_BOLD, kMuted);
-        RECT import_button{content_left, 480, content_left + 158, 522};
-        RECT export_button{content_left + 172, 480, content_left + 330, 522};
-        RECT reset_button{content_left + 344, 480, content_left + 502, 522};
+        constexpr int profile_button_gap = 12;
+        const int profile_button_width =
+            (content_right - content_left - profile_button_gap * 2) / 3;
+        RECT import_button{
+            content_left, 480, content_left + profile_button_width, 522
+        };
+        RECT export_button{
+            content_left + profile_button_width + profile_button_gap, 480,
+            content_left + profile_button_width * 2 + profile_button_gap, 522
+        };
+        RECT reset_button{
+            content_left + profile_button_width * 2 + profile_button_gap * 2,
+            480, content_right, 522
+        };
         draw_action_button(dc, import_button, L"Import profile", accent_color());
         draw_action_button(dc, export_button, L"Export profile", accent_color());
         draw_action_button(dc, reset_button, L"Restore defaults", RGB(206, 174, 124));
@@ -443,7 +454,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
     case WM_GETMINMAXINFO: {
         auto* limits = reinterpret_cast<MINMAXINFO*>(l_param);
         limits->ptMinTrackSize.x = 760;
-        limits->ptMinTrackSize.y = 540;
+        limits->ptMinTrackSize.y = 580;
         return 0;
     }
     case WM_ERASEBKGND:
@@ -513,9 +524,24 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
             RECT diagnostics{222, 226, 10000, 296};
             RECT accent{222, 310, 10000, 380};
             RECT save{222, 402, 398, 450};
-            RECT import_bounds{222, 480, 380, 522};
-            RECT export_bounds{394, 480, 552, 522};
-            RECT reset{566, 480, 724, 522};
+            RECT client{};
+            GetClientRect(window, &client);
+            constexpr int profile_left = 222;
+            constexpr int profile_gap = 12;
+            const int profile_right = client.right - 32;
+            const int profile_button_width =
+                (profile_right - profile_left - profile_gap * 2) / 3;
+            RECT import_bounds{
+                profile_left, 480, profile_left + profile_button_width, 522
+            };
+            RECT export_bounds{
+                profile_left + profile_button_width + profile_gap, 480,
+                profile_left + profile_button_width * 2 + profile_gap, 522
+            };
+            RECT reset{
+                profile_left + profile_button_width * 2 + profile_gap * 2,
+                480, profile_right, 522
+            };
             if (contains(compact, point)) {
                 g_preferences.compact_layout = !g_preferences.compact_layout;
                 save_preferences();

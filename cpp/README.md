@@ -15,7 +15,7 @@ original Rust branches remain as reference implementations and have not been rep
 - Native Windows keyboard/mouse polling, press-edge detection, wheel events, and SendInput
 - Initial player/entity cache and live game-data snapshot collection
 - First settings behaviors: ESP toggle, no-flash, FOV setting, smoke settings, and recoil control
-- Native Windows desktop shell with Overview, Preferences, and About pages
+- Native Windows desktop shell with Overview, Preferences, and About pages; responsive profile controls and a minimum 760×580 window size
 - Saved UI preferences (compact layout, diagnostics visibility, accent color, last-opened page, and window size)
 - UI profile import/export, automatic preference saving, restore-defaults action, and strict malformed-profile validation
 - Keyboard navigation shortcuts (Ctrl+1/2/3), Ctrl+S save, Ctrl+O import, Ctrl+E export, Ctrl+R restore defaults, and F5 process-status refresh
