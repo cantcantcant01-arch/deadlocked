@@ -603,7 +603,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
             InvalidateRect(window, nullptr, FALSE);
             return 0;
         }
-        break;
+        return DefWindowProcW(window, message, w_param, l_param);
     }
     case WM_LBUTTONDOWN: {
         const POINT point{GET_X_LPARAM(l_param), GET_Y_LPARAM(l_param)};
