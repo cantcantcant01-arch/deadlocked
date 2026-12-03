@@ -123,6 +123,19 @@ int main() {
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
     assert(loaded_preferences == updated_preferences);
 
+    // A failed temporary-file creation must not damage the last saved settings.
+    auto blocked_temporary_file = preferences_file;
+    blocked_temporary_file += ".tmp";
+    assert(std::filesystem::create_directory(blocked_temporary_file));
+    assert(!app::save_ui_preferences(
+        preferences_file, saved_preferences, &preferences_error));
+    assert(!preferences_error.empty());
+    preferences_error.clear();
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(preferences_error.empty());
+    assert(loaded_preferences == updated_preferences);
+    std::filesystem::remove_all(blocked_temporary_file, filesystem_error);
+
     app::UiPreferences invalid_preferences{true, false, 3, 1};
     assert(!app::save_ui_preferences(preferences_file, invalid_preferences, &preferences_error));
     assert(!preferences_error.empty());
