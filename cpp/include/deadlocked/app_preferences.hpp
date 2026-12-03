@@ -10,6 +10,8 @@ struct UiPreferences {
     bool compact_layout{};
     bool show_diagnostics{true};
     std::uint8_t accent_variant{};
+    // Page values: 0 = Overview, 1 = Preferences, 2 = About.
+    std::uint8_t last_page{};
 
     friend constexpr bool operator==(const UiPreferences&, const UiPreferences&) = default;
 };

@@ -110,7 +110,7 @@ int main() {
     auto loaded_preferences = app::load_ui_preferences(preferences_file);
     assert(loaded_preferences == app::UiPreferences{});
 
-    app::UiPreferences saved_preferences{true, false, 2};
+    app::UiPreferences saved_preferences{true, false, 2, 2};
     std::string preferences_error;
     assert(app::save_ui_preferences(preferences_file, saved_preferences, &preferences_error));
     assert(preferences_error.empty());
@@ -118,13 +118,21 @@ int main() {
     assert(preferences_error.empty());
     assert(loaded_preferences == saved_preferences);
 
-    app::UiPreferences updated_preferences{false, true, 1};
+    app::UiPreferences updated_preferences{false, true, 1, 1};
     assert(app::save_ui_preferences(preferences_file, updated_preferences, &preferences_error));
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
     assert(loaded_preferences == updated_preferences);
 
-    app::UiPreferences invalid_preferences{true, false, 3};
+    app::UiPreferences invalid_preferences{true, false, 3, 1};
     assert(!app::save_ui_preferences(preferences_file, invalid_preferences, &preferences_error));
+    assert(!preferences_error.empty());
+    preferences_error.clear();
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(preferences_error.empty());
+    assert(loaded_preferences == updated_preferences);
+
+    app::UiPreferences invalid_page_preferences{true, false, 1, 3};
+    assert(!app::save_ui_preferences(preferences_file, invalid_page_preferences, &preferences_error));
     assert(!preferences_error.empty());
     preferences_error.clear();
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
@@ -160,11 +168,23 @@ int main() {
                         << "future_setting=enabled\n"
                         << " compact_layout = 1 \n"
                         << "show_diagnostics = false\n"
-                        << "accent_variant = 2\n";
+                        << "accent_variant = 2\n"
+                        << "last_page = 2\n";
     }
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
     assert(preferences_error.empty());
-    assert((loaded_preferences == app::UiPreferences{true, false, 2}));
+    assert((loaded_preferences == app::UiPreferences{true, false, 2, 2}));
+
+    {
+        std::ofstream legacy_file(preferences_file, std::ios::trunc);
+        assert(legacy_file.is_open());
+        legacy_file << "compact_layout=true\n"
+                    << "show_diagnostics=false\n"
+                    << "accent_variant=1\n";
+    }
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(preferences_error.empty());
+    assert((loaded_preferences == app::UiPreferences{true, false, 1, 0}));
 
     std::filesystem::remove_all(test_directory, filesystem_error);
     return 0;

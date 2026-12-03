@@ -47,10 +47,14 @@ void set_error(std::string* error, std::string message) {
     return false;
 }
 
-[[nodiscard]] bool parse_accent(const std::string_view value, std::uint8_t& result) noexcept {
+[[nodiscard]] bool parse_bounded_u8(
+    const std::string_view value,
+    const std::uint8_t maximum,
+    std::uint8_t& result
+) noexcept {
     unsigned int parsed{};
     const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), parsed);
-    if (error != std::errc{} || end != value.data() + value.size() || parsed > 2) {
+    if (error != std::errc{} || end != value.data() + value.size() || parsed > maximum) {
         return false;
     }
     result = static_cast<std::uint8_t>(parsed);
@@ -78,6 +82,7 @@ UiPreferences load_ui_preferences(const std::filesystem::path& file, std::string
     bool saw_compact_layout = false;
     bool saw_show_diagnostics = false;
     bool saw_accent_variant = false;
+    bool saw_last_page = false;
     std::string line;
     std::size_t line_number{};
     while (std::getline(input, line)) {
@@ -114,10 +119,17 @@ UiPreferences load_ui_preferences(const std::filesystem::path& file, std::string
             }
         } else if (key == "accent_variant") {
             std::uint8_t parsed{};
-            valid = !saw_accent_variant && parse_accent(value, parsed);
+            valid = !saw_accent_variant && parse_bounded_u8(value, 2, parsed);
             if (valid) {
                 preferences.accent_variant = parsed;
                 saw_accent_variant = true;
+            }
+        } else if (key == "last_page") {
+            std::uint8_t parsed{};
+            valid = !saw_last_page && parse_bounded_u8(value, 2, parsed);
+            if (valid) {
+                preferences.last_page = parsed;
+                saw_last_page = true;
             }
         } else {
             // Ignore unknown keys so newer profile files remain forward-compatible.
@@ -155,6 +167,10 @@ bool save_ui_preferences(
         set_error(error, "The selected accent variant is out of range.");
         return false;
     }
+    if (preferences.last_page > 2) {
+        set_error(error, "The selected desktop page is out of range.");
+        return false;
+    }
 
     std::error_code filesystem_error;
     const auto parent = file.parent_path();
@@ -179,7 +195,8 @@ bool save_ui_preferences(
         output << "# Deadlocked desktop UI preferences\n"
                << "compact_layout=" << (preferences.compact_layout ? "true" : "false") << '\n'
                << "show_diagnostics=" << (preferences.show_diagnostics ? "true" : "false") << '\n'
-               << "accent_variant=" << static_cast<unsigned int>(preferences.accent_variant) << '\n';
+               << "accent_variant=" << static_cast<unsigned int>(preferences.accent_variant) << '\n'
+               << "last_page=" << static_cast<unsigned int>(preferences.last_page) << '\n';
         output.flush();
         if (!output.good()) {
             set_error(error, "Could not write the preferences file.");

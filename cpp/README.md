@@ -16,7 +16,7 @@ original Rust branches remain as reference implementations and have not been rep
 - Initial player/entity cache and live game-data snapshot collection
 - First settings behaviors: ESP toggle, no-flash, FOV setting, smoke settings, and recoil control
 - Native Windows desktop shell with Overview, Preferences, and About pages
-- Saved UI preferences (compact layout, diagnostics visibility, and accent color)
+- Saved UI preferences (compact layout, diagnostics visibility, accent color, and last-opened page)
 - UI profile import/export, restore-defaults action, and strict malformed-profile validation
 - Automated tests for UI preference defaults, persistence, replacement, malformed profiles, and invalid values
 - Windows and Linux CI workflow with a downloadable Windows development artifact

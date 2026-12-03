@@ -321,6 +321,7 @@ void import_profile(HWND owner) {
     }
 
     g_preferences = imported;
+    g_page = static_cast<Page>(g_preferences.last_page);
     if (deadlocked::app::save_ui_preferences(g_preferences_file, g_preferences, &error)) {
         g_status = L"Profile imported and saved";
     } else {
@@ -352,6 +353,7 @@ void export_profile(HWND owner) {
 
 void restore_default_preferences(HWND owner) {
     g_preferences = UiPreferences{};
+    g_page = Page::overview;
     save_preferences();
     if (g_status == L"Saved to your Windows AppData folder") {
         g_status = L"Defaults restored and saved";
@@ -386,12 +388,17 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
     case WM_LBUTTONDOWN: {
         const POINT point{GET_X_LPARAM(l_param), GET_Y_LPARAM(l_param)};
         if (point.x < 190) {
+            const Page previous_page = g_page;
             if (point.y >= 116 && point.y < 164) {
                 g_page = Page::overview;
             } else if (point.y >= 174 && point.y < 222) {
                 g_page = Page::preferences;
             } else if (point.y >= 232 && point.y < 280) {
                 g_page = Page::about;
+            }
+            if (g_page != previous_page) {
+                g_preferences.last_page = static_cast<std::uint8_t>(g_page);
+                save_preferences();
             }
         } else if (g_page == Page::preferences) {
             RECT compact{222, 142, 10000, 212};
@@ -470,6 +477,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
     g_preferences_file = preferences_path();
     std::string load_error;
     g_preferences = deadlocked::app::load_ui_preferences(g_preferences_file, &load_error);
+    g_page = static_cast<Page>(g_preferences.last_page);
     if (!load_error.empty()) {
         g_status = L"Could not load saved preferences; using defaults";
         g_status += L": " + std::wstring(load_error.begin(), load_error.end());
