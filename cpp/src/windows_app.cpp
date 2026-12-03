@@ -323,6 +323,31 @@ void import_profile(HWND owner) {
         return;
     }
 
+    constexpr std::array<const wchar_t*, 3> accent_names{
+        L"Mint", L"Blue", L"Violet"
+    };
+    constexpr std::array<const wchar_t*, 3> page_names{
+        L"Overview", L"Preferences", L"About"
+    };
+    std::wstring preview =
+        L"Import profile: " + selected.filename().wstring() +
+        L"\n\nCompact layout: " + (imported.compact_layout ? L"On" : L"Off") +
+        L"\nShow diagnostics: " + (imported.show_diagnostics ? L"On" : L"Off") +
+        L"\nAccent: " + std::wstring(accent_names[imported.accent_variant]) +
+        L"\nStartup page: " + std::wstring(page_names[imported.last_page]) +
+        L"\nWindow size: " + std::to_wstring(imported.window_width) +
+        L" x " + std::to_wstring(imported.window_height) +
+        L"\n\nApply these settings?";
+    if (MessageBoxW(
+            owner,
+            preview.c_str(),
+            L"Confirm profile import",
+            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) {
+        g_status = L"Profile import cancelled";
+        InvalidateRect(owner, nullptr, FALSE);
+        return;
+    }
+
     g_preferences = imported;
     g_page = static_cast<Page>(g_preferences.last_page);
     SetWindowPos(
