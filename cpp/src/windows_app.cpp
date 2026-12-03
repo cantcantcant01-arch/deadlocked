@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <commdlg.h>
+#include <shellapi.h>
 
 #include "deadlocked/app_preferences.hpp"
 #include "deadlocked/windows_process.hpp"
@@ -234,9 +235,9 @@ void draw_page(HDC dc, const RECT& client) {
 
         RECT profile_heading{content_left, 458, content_right, 476};
         draw_text(dc, profile_heading, L"Profile tools", 12, FW_BOLD, kMuted);
-        constexpr int profile_button_gap = 12;
+        constexpr int profile_button_gap = 9;
         const int profile_button_width =
-            (content_right - content_left - profile_button_gap * 2) / 3;
+            (content_right - content_left - profile_button_gap * 3) / 4;
         RECT import_button{
             content_left, 480, content_left + profile_button_width, 522
         };
@@ -244,12 +245,18 @@ void draw_page(HDC dc, const RECT& client) {
             content_left + profile_button_width + profile_button_gap, 480,
             content_left + profile_button_width * 2 + profile_button_gap, 522
         };
-        RECT reset_button{
+        RECT open_folder_button{
             content_left + profile_button_width * 2 + profile_button_gap * 2,
+            480,
+            content_left + profile_button_width * 3 + profile_button_gap * 2, 522
+        };
+        RECT reset_button{
+            content_left + profile_button_width * 3 + profile_button_gap * 3,
             480, content_right, 522
         };
-        draw_action_button(dc, import_button, L"Import profile", accent_color());
-        draw_action_button(dc, export_button, L"Export profile", accent_color());
+        draw_action_button(dc, import_button, L"Import", accent_color());
+        draw_action_button(dc, export_button, L"Export", accent_color());
+        draw_action_button(dc, open_folder_button, L"Open folder", accent_color());
         draw_action_button(dc, reset_button, L"Restore defaults", RGB(206, 174, 124));
         return;
     }
@@ -300,6 +307,23 @@ void save_preferences() {
             g_status += L": " + std::wstring(error.begin(), error.end());
         }
     }
+}
+
+void open_preferences_folder(HWND owner) {
+    const auto folder = g_preferences_file.parent_path();
+    std::error_code filesystem_error;
+    std::filesystem::create_directories(folder, filesystem_error);
+    if (filesystem_error) {
+        g_status = L"Could not create the preferences folder";
+        InvalidateRect(owner, nullptr, FALSE);
+        return;
+    }
+
+    const auto result = reinterpret_cast<INT_PTR>(
+        ShellExecuteW(owner, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+    g_status = result > 32 ? L"Opened the preferences folder"
+                           : L"Could not open the preferences folder";
+    InvalidateRect(owner, nullptr, FALSE);
 }
 
 [[nodiscard]] std::filesystem::path choose_profile_path(HWND owner, bool save) {
@@ -551,10 +575,10 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
             RECT client{};
             GetClientRect(window, &client);
             constexpr int profile_left = 222;
-            constexpr int profile_gap = 12;
+            constexpr int profile_gap = 9;
             const int profile_right = client.right - 32;
             const int profile_button_width =
-                (profile_right - profile_left - profile_gap * 2) / 3;
+                (profile_right - profile_left - profile_gap * 3) / 4;
             RECT import_bounds{
                 profile_left, 480, profile_left + profile_button_width, 522
             };
@@ -562,8 +586,13 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
                 profile_left + profile_button_width + profile_gap, 480,
                 profile_left + profile_button_width * 2 + profile_gap, 522
             };
-            RECT reset{
+            RECT open_folder_bounds{
                 profile_left + profile_button_width * 2 + profile_gap * 2,
+                480,
+                profile_left + profile_button_width * 3 + profile_gap * 2, 522
+            };
+            RECT reset{
+                profile_left + profile_button_width * 3 + profile_gap * 3,
                 480, profile_right, 522
             };
             if (contains(compact, point)) {
@@ -582,6 +611,8 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
                 import_profile(window);
             } else if (contains(export_bounds, point)) {
                 export_profile(window);
+            } else if (contains(open_folder_bounds, point)) {
+                open_preferences_folder(window);
             } else if (contains(reset, point)) {
                 restore_default_preferences(window);
             }
