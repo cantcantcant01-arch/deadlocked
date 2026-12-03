@@ -359,6 +359,15 @@ void export_profile(HWND owner) {
 }
 
 void restore_default_preferences(HWND owner) {
+    const int answer = MessageBoxW(
+        owner,
+        L"Restore all desktop UI preferences to their defaults? This will replace your saved layout, accent, page, and window size.",
+        L"Restore defaults",
+        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2);
+    if (answer != IDYES) {
+        return;
+    }
+
     g_preferences = UiPreferences{};
     g_page = Page::overview;
     SetWindowPos(
