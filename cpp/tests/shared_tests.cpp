@@ -68,7 +68,7 @@ int main() {
     assert(std::abs(screen->y - 300.5F) < 0.001F);
 
     const auto transform = BoneTransform::from_memory({
-        10.0F, 20.0F, 30.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F
+        10.0F, 20.0F, 30.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F
     });
     assert(transform.position.x == 10.0F);
     assert(transform.matrix.values[0] == 1.0F);
@@ -77,6 +77,13 @@ int main() {
     assert(transform.matrix.values[12] == 10.0F);
     assert(transform.matrix.values[13] == 20.0F);
     assert(transform.matrix.values[14] == 30.0F);
+
+    const auto half_turn = BoneTransform::from_memory({
+        0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F
+    });
+    assert(std::abs(half_turn.matrix.values[0] + 1.0F) < 0.001F);
+    assert(std::abs(half_turn.matrix.values[5] + 1.0F) < 0.001F);
+    assert(std::abs(half_turn.matrix.values[10] - 1.0F) < 0.001F);
 
     const Config config{};
     assert(cs2::process_name == L"cs2.exe");
