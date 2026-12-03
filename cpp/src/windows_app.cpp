@@ -398,8 +398,8 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
             RECT diagnostics{222, 226, 10000, 296};
             RECT accent{222, 310, 10000, 380};
             RECT save{222, 402, 398, 450};
-            RECT import{222, 480, 380, 522};
-            RECT export{394, 480, 552, 522};
+            RECT import_bounds{222, 480, 380, 522};
+            RECT export_bounds{394, 480, 552, 522};
             RECT reset{566, 480, 724, 522};
             if (contains(compact, point)) {
                 g_preferences.compact_layout = !g_preferences.compact_layout;
@@ -413,9 +413,9 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
                 g_status = L"Unsaved changes";
             } else if (contains(save, point)) {
                 save_preferences();
-            } else if (contains(import, point)) {
+            } else if (contains(import_bounds, point)) {
                 import_profile(window);
-            } else if (contains(export, point)) {
+            } else if (contains(export_bounds, point)) {
                 export_profile(window);
             } else if (contains(reset, point)) {
                 restore_default_preferences(window);
