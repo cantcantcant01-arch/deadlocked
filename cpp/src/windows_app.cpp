@@ -673,7 +673,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
     g_preferences_file = preferences_path();
     std::string load_error;
-    g_preferences = deadlocked::app::load_ui_preferences(g_preferences_file, &load_error);
+    g_preferences = deadlocked::app::load_ui_preferences(g_preferences_file, &load_error, true);
     g_page = static_cast<Page>(g_preferences.last_page);
     if (!load_error.empty()) {
         g_status = L"Could not load saved preferences; using defaults";

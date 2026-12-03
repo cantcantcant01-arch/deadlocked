@@ -19,7 +19,7 @@ original Rust branches remain as reference implementations and have not been rep
 - Saved UI preferences (compact layout, diagnostics visibility, accent color, last-opened page, window size, and maximized state)
 - UI profile import/export, open-settings-folder action, automatic preference saving, restore-defaults confirmation, and strict malformed-profile validation
 - Keyboard navigation shortcuts (Ctrl+1/2/3), Ctrl+S save, Ctrl+O import, Ctrl+E export, Ctrl+G open settings folder, Ctrl+R restore defaults, and F5 process-status refresh
-- Automated tests for UI preference defaults, persistence, replacement, malformed profiles, and invalid values
+- Automated tests for UI preference defaults, persistence, replacement, malformed profiles, invalid values, and non-overwriting backups for corrupt saved preferences
 - Windows and Linux CI workflow with a downloadable Windows development artifact
 
 ## Still outstanding

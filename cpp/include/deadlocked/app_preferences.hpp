@@ -21,7 +21,8 @@ struct UiPreferences {
 
 [[nodiscard]] UiPreferences load_ui_preferences(
     const std::filesystem::path& file,
-    std::string* error = nullptr
+    std::string* error = nullptr,
+    bool preserve_invalid = false
 );
 
 [[nodiscard]] bool save_ui_preferences(
