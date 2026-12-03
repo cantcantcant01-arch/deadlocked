@@ -110,7 +110,7 @@ int main() {
     auto loaded_preferences = app::load_ui_preferences(preferences_file);
     assert(loaded_preferences == app::UiPreferences{});
 
-    app::UiPreferences saved_preferences{true, false, 2, 2, 1280, 800, true, 2};
+    app::UiPreferences saved_preferences{true, false, 2, 2, 1280, 800, true, 2, true};
     std::string preferences_error;
     assert(app::save_ui_preferences(preferences_file, saved_preferences, &preferences_error));
     assert(preferences_error.empty());
@@ -288,11 +288,12 @@ int main() {
                         << "window_width = 1366\n"
                         << "window_height = 768\n"
                         << "window_maximized = true\n"
-                        << "font_variant = 2\n";
+                        << "font_variant = 2\n"
+                        << "light_theme = true\n";
     }
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
     assert(preferences_error.empty());
-    assert((loaded_preferences == app::UiPreferences{true, false, 2, 2, 1366, 768, true, 2}));
+    assert((loaded_preferences == app::UiPreferences{true, false, 2, 2, 1366, 768, true, 2, true}));
 
     {
         std::ofstream legacy_file(preferences_file, std::ios::trunc);
@@ -320,6 +321,27 @@ int main() {
         assert(duplicate_font_file.is_open());
         duplicate_font_file << "font_variant=1\n"
                             << "font_variant=2\n";
+    }
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(!preferences_error.empty());
+    assert(loaded_preferences == app::UiPreferences{});
+    preferences_error.clear();
+
+    {
+        std::ofstream invalid_theme_file(preferences_file, std::ios::trunc);
+        assert(invalid_theme_file.is_open());
+        invalid_theme_file << "light_theme=maybe\n";
+    }
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(!preferences_error.empty());
+    assert(loaded_preferences == app::UiPreferences{});
+    preferences_error.clear();
+
+    {
+        std::ofstream duplicate_theme_file(preferences_file, std::ios::trunc);
+        assert(duplicate_theme_file.is_open());
+        duplicate_theme_file << "light_theme=true\n"
+                             << "light_theme=false\n";
     }
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
     assert(!preferences_error.empty());

@@ -22,12 +22,12 @@ namespace {
 using deadlocked::app::UiPreferences;
 
 constexpr wchar_t kWindowClass[] = L"DeadlockedDesktopWindow";
-constexpr COLORREF kBackground = RGB(16, 19, 27);
-constexpr COLORREF kSidebar = RGB(20, 24, 33);
-constexpr COLORREF kPanel = RGB(27, 32, 43);
-constexpr COLORREF kPanelEdge = RGB(48, 57, 73);
-constexpr COLORREF kText = RGB(238, 242, 248);
-constexpr COLORREF kMuted = RGB(157, 169, 187);
+constexpr COLORREF kDarkBackground = RGB(16, 19, 27);
+constexpr COLORREF kDarkSidebar = RGB(20, 24, 33);
+constexpr COLORREF kDarkPanel = RGB(27, 32, 43);
+constexpr COLORREF kDarkDarkPanelEdge = RGB(48, 57, 73);
+constexpr COLORREF kDarkText = RGB(238, 242, 248);
+constexpr COLORREF kDarkMuted = RGB(157, 169, 187);
 constexpr COLORREF kWarning = RGB(235, 188, 112);
 constexpr std::array<COLORREF, 3> kAccents{
     RGB(104, 190, 155), RGB(105, 160, 240), RGB(178, 132, 235)
@@ -64,6 +64,30 @@ void update_game_process_status() {
     return kUiFonts[index];
 }
 
+[[nodiscard]] COLORREF background_color() noexcept {
+    return g_preferences.light_theme ? RGB(245, 247, 251) : kDarkBackground;
+}
+
+[[nodiscard]] COLORREF sidebar_color() noexcept {
+    return g_preferences.light_theme ? RGB(235, 239, 245) : kDarkSidebar;
+}
+
+[[nodiscard]] COLORREF panel_color() noexcept {
+    return g_preferences.light_theme ? RGB(255, 255, 255) : kDarkPanel;
+}
+
+[[nodiscard]] COLORREF panel_edge_color() noexcept {
+    return g_preferences.light_theme ? RGB(214, 221, 231) : kDarkPanelEdge;
+}
+
+[[nodiscard]] COLORREF text_color() noexcept {
+    return g_preferences.light_theme ? RGB(31, 40, 54) : kDarkText;
+}
+
+[[nodiscard]] COLORREF muted_color() noexcept {
+    return g_preferences.light_theme ? RGB(99, 111, 128) : kDarkMuted;
+}
+
 void draw_text(
     HDC dc,
     const RECT& bounds,
@@ -96,8 +120,8 @@ void fill_rect(HDC dc, const RECT& bounds, COLORREF color) {
 }
 
 void draw_panel(HDC dc, const RECT& bounds) {
-    HBRUSH brush = CreateSolidBrush(kPanel);
-    HPEN pen = CreatePen(PS_SOLID, 1, kPanelEdge);
+    HBRUSH brush = CreateSolidBrush(panel_color());
+    HPEN pen = CreatePen(PS_SOLID, 1, kDarpanel_edge_color());
     const HGDIOBJ old_brush = SelectObject(dc, brush);
     const HGDIOBJ old_pen = SelectObject(dc, pen);
     RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom, 14, 14);
@@ -111,14 +135,14 @@ void draw_navigation_item(HDC dc, const RECT& bounds, const wchar_t* label, bool
     if (selected) {
         RECT highlight = bounds;
         highlight.right -= 14;
-        fill_rect(dc, highlight, RGB(37, 47, 59));
+        fill_rect(dc, highlight, g_preferences.light_theme ? RGB(225, 233, 244) : RGB(37, 47, 59));
         RECT marker{bounds.left, bounds.top + 8, bounds.left + 3, bounds.bottom - 8};
         fill_rect(dc, marker, accent_color());
     }
     RECT text_bounds = bounds;
     text_bounds.left += 18;
     draw_text(dc, text_bounds, label, 16, selected ? FW_SEMIBOLD : FW_NORMAL,
-              selected ? kText : kMuted);
+              selected ? text_color() : muted_color());
 }
 
 void draw_action_button(HDC dc, const RECT& bounds, const wchar_t* label, COLORREF color) {
@@ -132,8 +156,8 @@ void draw_toggle(HDC dc, const RECT& bounds, const wchar_t* heading,
     draw_panel(dc, bounds);
     RECT title{bounds.left + 20, bounds.top + 11, bounds.right - 100, bounds.top + 37};
     RECT detail{bounds.left + 20, bounds.top + 39, bounds.right - 100, bounds.bottom - 8};
-    draw_text(dc, title, heading, 16, FW_SEMIBOLD, kText);
-    draw_text(dc, detail, description, 13, FW_NORMAL, kMuted);
+    draw_text(dc, title, heading, 16, FW_SEMIBOLD, text_color());
+    draw_text(dc, detail, description, 13, FW_NORMAL, muted_color());
 
     RECT switch_bounds{bounds.right - 76, bounds.top + 20, bounds.right - 22, bounds.top + 48};
     const COLORREF switch_color = enabled ? accent_color() : RGB(67, 76, 91);
@@ -164,8 +188,8 @@ void draw_page(HDC dc, const RECT& client) {
     if (g_page == Page::overview) {
         RECT heading{content_left, 34, content_right, 76};
         RECT subheading{content_left, 78, content_right, 108};
-        draw_text(dc, heading, L"Overview", 29, FW_BOLD, kText);
-        draw_text(dc, subheading, L"Windows desktop development build", 15, FW_NORMAL, kMuted);
+        draw_text(dc, heading, L"Overview", 29, FW_BOLD, text_color());
+        draw_text(dc, subheading, L"Windows desktop development build", 15, FW_NORMAL, muted_color());
 
         const int gap = 14;
         const int card_width = (content_right - content_left - gap * 2) / 3;
@@ -184,7 +208,7 @@ void draw_page(HDC dc, const RECT& client) {
             draw_panel(dc, card);
             RECT title{card.left + 16, card.top + 16, card.right - 12, card.top + 42};
             RECT value{card.left + 16, card.top + 52, card.right - 12, card.bottom - 12};
-            draw_text(dc, title, names[index], 12, FW_BOLD, kMuted);
+            draw_text(dc, title, names[index], 12, FW_BOLD, muted_color());
             draw_text(dc, value, values[index], 19, FW_SEMIBOLD, colors[index]);
         }
 
@@ -194,7 +218,7 @@ void draw_page(HDC dc, const RECT& client) {
             draw_panel(dc, note);
             RECT note_title{note.left + 20, note.top + 18, note.right - 16, note.top + 48};
             RECT note_body{note.left + 20, note.top + 56, note.right - 20, note.bottom - 18};
-            draw_text(dc, note_title, L"Current milestone", 17, FW_SEMIBOLD, kText);
+            draw_text(dc, note_title, L"Current milestone", 17, FW_SEMIBOLD, text_color());
             std::wstring diagnostics_text =
                 L"CS2 check: Windows process list only; no game-memory access.\n";
             if (g_cs2_pid.has_value()) {
@@ -204,7 +228,7 @@ void draw_page(HDC dc, const RECT& client) {
             }
             diagnostics_text += L"\nUI preferences file:\n" + g_preferences_file.wstring();
             draw_text(dc, note_body, diagnostics_text.c_str(),
-                      14, FW_NORMAL, kMuted, DT_LEFT | DT_TOP | DT_WORDBREAK);
+                      14, FW_NORMAL, muted_color(), DT_LEFT | DT_TOP | DT_WORDBREAK);
         }
         return;
     }
@@ -212,8 +236,8 @@ void draw_page(HDC dc, const RECT& client) {
     if (g_page == Page::preferences) {
         RECT heading{content_left, 34, content_right, 76};
         RECT subheading{content_left, 78, content_right, 108};
-        draw_text(dc, heading, L"Preferences", 29, FW_BOLD, kText);
-        draw_text(dc, subheading, L"Desktop settings save automatically", 15, FW_NORMAL, kMuted);
+        draw_text(dc, heading, L"Preferences", 29, FW_BOLD, text_color());
+        draw_text(dc, subheading, L"Desktop settings save automatically", 15, FW_NORMAL, muted_color());
 
         RECT compact{content_left, 142, content_right, 212};
         RECT diagnostics{content_left, 226, content_right, 296};
@@ -228,27 +252,36 @@ void draw_page(HDC dc, const RECT& client) {
         draw_panel(dc, accent);
         RECT accent_title{accent.left + 20, accent.top + 11, accent.right - 20, accent.top + 36};
         RECT accent_detail{accent.left + 20, accent.top + 39, accent.right - 115, accent.bottom - 8};
-        draw_text(dc, accent_title, L"Accent color", 16, FW_SEMIBOLD, kText);
+        draw_text(dc, accent_title, L"Accent color", 16, FW_SEMIBOLD, text_color());
         const std::array<const wchar_t*, 3> accent_names{L"Mint", L"Blue", L"Violet"};
         draw_text(dc, accent_detail, accent_names[g_preferences.accent_variant],
-                  13, FW_NORMAL, kMuted);
+                  13, FW_NORMAL, muted_color());
         RECT swatch{accent.right - 78, accent.top + 18, accent.right - 30, accent.bottom - 18};
         fill_rect(dc, swatch, accent_color());
 
         RECT font_panel{content_left, 402, content_right, 450};
         draw_panel(dc, font_panel);
+        const int preference_midpoint = font_panel.left +
+            (font_panel.right - font_panel.left) / 2;
         RECT font_title{font_panel.left + 20, font_panel.top + 4,
-                        font_panel.right - 20, font_panel.top + 23};
+                        preference_midpoint - 10, font_panel.top + 23};
         RECT font_value{font_panel.left + 20, font_panel.top + 23,
-                        font_panel.right - 20, font_panel.bottom - 4};
-        draw_text(dc, font_title, L"Interface font", 12, FW_BOLD, kMuted);
+                        preference_midpoint - 10, font_panel.bottom - 4};
+        RECT theme_title{preference_midpoint + 10, font_panel.top + 4,
+                         font_panel.right - 20, font_panel.top + 23};
+        RECT theme_value{preference_midpoint + 10, font_panel.top + 23,
+                         font_panel.right - 20, font_panel.bottom - 4};
+        draw_text(dc, font_title, L"Interface font", 12, FW_BOLD, muted_color());
         draw_text(dc, font_value, kUiFonts[g_preferences.font_variant],
+                  14, FW_SEMIBOLD, accent_color());
+        draw_text(dc, theme_title, L"Color theme", 12, FW_BOLD, muted_color());
+        draw_text(dc, theme_value, g_preferences.light_theme ? L"Light" : L"Dark",
                   14, FW_SEMIBOLD, accent_color());
 
         RECT profile_heading{content_left, 458, content_right, 476};
-        draw_text(dc, profile_heading, L"Profile tools", 12, FW_BOLD, kMuted);
+        draw_text(dc, profile_heading, L"Profile tools", 12, FW_BOLD, muted_color());
         RECT status{content_left + 128, 458, content_right, 476};
-        draw_text(dc, status, g_status.c_str(), 11, FW_NORMAL, kMuted, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+        draw_text(dc, status, g_status.c_str(), 11, FW_NORMAL, muted_color(), DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
         constexpr int profile_button_gap = 9;
         const int profile_button_width =
             (content_right - content_left - profile_button_gap * 3) / 4;
@@ -277,14 +310,14 @@ void draw_page(HDC dc, const RECT& client) {
 
     RECT heading{content_left, 34, content_right, 76};
     RECT subheading{content_left, 78, content_right, 108};
-    draw_text(dc, heading, L"About", 29, FW_BOLD, kText);
-    draw_text(dc, subheading, L"Project status, limitations, and keyboard shortcuts", 15, FW_NORMAL, kMuted);
+    draw_text(dc, heading, L"About", 29, FW_BOLD, text_color());
+    draw_text(dc, subheading, L"Project status, limitations, and keyboard shortcuts", 15, FW_NORMAL, muted_color());
 
     RECT body{content_left, 142, content_right, client.bottom - 28};
     draw_panel(dc, body);
     RECT body_title{body.left + 20, body.top + 20, body.right - 20, body.top + 52};
     RECT body_text{body.left + 20, body.top + 64, body.right - 20, body.bottom - 18};
-    draw_text(dc, body_title, L"Development build", 18, FW_SEMIBOLD, kText);
+    draw_text(dc, body_title, L"Development build", 18, FW_SEMIBOLD, text_color());
     draw_text(
         dc, body_text,
         L"This application is an early native Windows UI scaffold for the C++ port. "
@@ -294,7 +327,7 @@ void draw_page(HDC dc, const RECT& client) {
         L"Keyboard shortcuts: Ctrl+1 Overview, Ctrl+2 Preferences, Ctrl+3 About, "
         L"Ctrl+S save, Ctrl+O import profile, Ctrl+E export profile, "
         L"Ctrl+G open settings folder, Ctrl+R restore defaults, F5 refresh process status.",
-        15, FW_NORMAL, kMuted, DT_LEFT | DT_TOP | DT_WORDBREAK);
+        15, FW_NORMAL, muted_color(), DT_LEFT | DT_TOP | DT_WORDBREAK);
 }
 
 [[nodiscard]] std::filesystem::path preferences_path() {
@@ -384,6 +417,7 @@ void import_profile(HWND owner) {
         L"\n\nCompact layout: " + (imported.compact_layout ? L"On" : L"Off") +
         L"\nShow diagnostics: " + (imported.show_diagnostics ? L"On" : L"Off") +
         L"\nInterface font: " + std::wstring(kUiFonts[imported.font_variant]) +
+        L"\nColor theme: " + (imported.light_theme ? L"Light" : L"Dark") +
         L"\nAccent: " + std::wstring(accent_names[imported.accent_variant]) +
         L"\nStartup page: " + std::wstring(page_names[imported.last_page]) +
         L"\nWindow size: " + std::to_wstring(imported.window_width) +
@@ -590,9 +624,11 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
             RECT compact{222, 142, 10000, 212};
             RECT diagnostics{222, 226, 10000, 296};
             RECT accent{222, 310, 10000, 380};
-            RECT font{222, 402, 10000, 450};
             RECT client{};
             GetClientRect(window, &client);
+            const int preference_midpoint = client.right / 2;
+            RECT font{222, 402, preference_midpoint, 450};
+            RECT theme{preference_midpoint, 402, 10000, 450};
             constexpr int profile_left = 222;
             constexpr int profile_gap = 9;
             const int profile_right = client.right - 32;
@@ -628,6 +664,9 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
                 g_preferences.font_variant = static_cast<std::uint8_t>(
                     (g_preferences.font_variant + 1) % kUiFonts.size());
                 save_preferences();
+            } else if (contains(theme, point)) {
+                g_preferences.light_theme = !g_preferences.light_theme;
+                save_preferences();
             } else if (contains(import_bounds, point)) {
                 import_profile(window);
             } else if (contains(export_bounds, point)) {
@@ -646,17 +685,17 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
         HDC dc = BeginPaint(window, &paint);
         RECT client{};
         GetClientRect(window, &client);
-        fill_rect(dc, client, kBackground);
+        fill_rect(dc, client, background_color());
 
         RECT sidebar{0, 0, 190, client.bottom};
-        fill_rect(dc, sidebar, kSidebar);
+        fill_rect(dc, sidebar, sidebar_color());
 
         RECT brand_mark{26, 28, 31, 68};
         fill_rect(dc, brand_mark, accent_color());
         RECT brand{46, 23, 176, 66};
         RECT version{47, 60, 176, 84};
-        draw_text(dc, brand, L"Deadlocked", 19, FW_BOLD, kText);
-        draw_text(dc, version, L"WINDOWS / C++20", 10, FW_BOLD, kMuted);
+        draw_text(dc, brand, L"Deadlocked", 19, FW_BOLD, text_color());
+        draw_text(dc, version, L"WINDOWS / C++20", 10, FW_BOLD, muted_color());
 
         RECT nav_overview{14, 116, 190, 164};
         RECT nav_preferences{14, 174, 190, 222};
@@ -666,7 +705,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
         draw_navigation_item(dc, nav_about, L"About", g_page == Page::about);
 
         RECT footer{20, client.bottom - 56, 176, client.bottom - 18};
-        draw_text(dc, footer, L"Development build", 11, FW_NORMAL, kMuted);
+        draw_text(dc, footer, L"Development build", 11, FW_NORMAL, muted_color());
 
         draw_page(dc, client);
         EndPaint(window, &paint);

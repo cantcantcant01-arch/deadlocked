@@ -144,6 +144,7 @@ UiPreferences load_ui_preferences(
     bool saw_window_height = false;
     bool saw_window_maximized = false;
     bool saw_font_variant = false;
+    bool saw_light_theme = false;
     std::string line;
     std::size_t line_number{};
     while (std::getline(input, line)) {
@@ -218,6 +219,13 @@ UiPreferences load_ui_preferences(
             if (valid) {
                 preferences.font_variant = parsed;
                 saw_font_variant = true;
+            }
+        } else if (key == "light_theme") {
+            bool parsed{};
+            valid = !saw_light_theme && parse_bool(value, parsed);
+            if (valid) {
+                preferences.light_theme = parsed;
+                saw_light_theme = true;
             }
         } else {
             // Ignore unknown keys so newer profile files remain forward-compatible.
@@ -300,7 +308,8 @@ bool save_ui_preferences(
                << "window_width=" << preferences.window_width << '\n'
                << "window_height=" << preferences.window_height << '\n'
                << "window_maximized=" << (preferences.window_maximized ? "true" : "false") << '\n'
-               << "font_variant=" << static_cast<unsigned int>(preferences.font_variant) << '\n';
+               << "font_variant=" << static_cast<unsigned int>(preferences.font_variant) << '\n'
+               << "light_theme=" << (preferences.light_theme ? "true" : "false") << '\n';
         output.flush();
         if (!output.good()) {
             set_error(error, "Could not write the preferences file.");
