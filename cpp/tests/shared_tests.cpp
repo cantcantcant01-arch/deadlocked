@@ -110,7 +110,7 @@ int main() {
     auto loaded_preferences = app::load_ui_preferences(preferences_file);
     assert(loaded_preferences == app::UiPreferences{});
 
-    app::UiPreferences saved_preferences{true, false, 2, 2, 1280, 800, true};
+    app::UiPreferences saved_preferences{true, false, 2, 2, 1280, 800, true, 2};
     std::string preferences_error;
     assert(app::save_ui_preferences(preferences_file, saved_preferences, &preferences_error));
     assert(preferences_error.empty());
@@ -118,7 +118,7 @@ int main() {
     assert(preferences_error.empty());
     assert(loaded_preferences == saved_preferences);
 
-    app::UiPreferences updated_preferences{false, true, 1, 1, 1440, 900, false};
+    app::UiPreferences updated_preferences{false, true, 1, 1, 1440, 900, false, 1};
     assert(app::save_ui_preferences(preferences_file, updated_preferences, &preferences_error));
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
     assert(loaded_preferences == updated_preferences);
@@ -149,6 +149,14 @@ int main() {
 
     app::UiPreferences invalid_height_preferences{true, false, 1, 1, 1020, 400};
     assert(!app::save_ui_preferences(preferences_file, invalid_height_preferences, &preferences_error));
+    assert(!preferences_error.empty());
+    preferences_error.clear();
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(preferences_error.empty());
+    assert(loaded_preferences == updated_preferences);
+
+    app::UiPreferences invalid_font_preferences{true, false, 1, 1, 1020, 650, false, 3};
+    assert(!app::save_ui_preferences(preferences_file, invalid_font_preferences, &preferences_error));
     assert(!preferences_error.empty());
     preferences_error.clear();
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
@@ -253,11 +261,12 @@ int main() {
                         << "last_page = 2\n"
                         << "window_width = 1366\n"
                         << "window_height = 768\n"
-                        << "window_maximized = true\n";
+                        << "window_maximized = true\n"
+                        << "font_variant = 2\n";
     }
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
     assert(preferences_error.empty());
-    assert((loaded_preferences == app::UiPreferences{true, false, 2, 2, 1366, 768, true}));
+    assert((loaded_preferences == app::UiPreferences{true, false, 2, 2, 1366, 768, true, 2}));
 
     {
         std::ofstream legacy_file(preferences_file, std::ios::trunc);
@@ -269,6 +278,27 @@ int main() {
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
     assert(preferences_error.empty());
     assert((loaded_preferences == app::UiPreferences{true, false, 1, 0, 1020, 650, false}));
+
+    {
+        std::ofstream invalid_font_file(preferences_file, std::ios::trunc);
+        assert(invalid_font_file.is_open());
+        invalid_font_file << "font_variant=3\n";
+    }
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(!preferences_error.empty());
+    assert(loaded_preferences == app::UiPreferences{});
+    preferences_error.clear();
+
+    {
+        std::ofstream duplicate_font_file(preferences_file, std::ios::trunc);
+        assert(duplicate_font_file.is_open());
+        duplicate_font_file << "font_variant=1\n"
+                            << "font_variant=2\n";
+    }
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(!preferences_error.empty());
+    assert(loaded_preferences == app::UiPreferences{});
+    preferences_error.clear();
 
     std::filesystem::remove_all(test_directory, filesystem_error);
     return 0;

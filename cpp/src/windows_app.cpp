@@ -32,6 +32,9 @@ constexpr COLORREF kWarning = RGB(235, 188, 112);
 constexpr std::array<COLORREF, 3> kAccents{
     RGB(104, 190, 155), RGB(105, 160, 240), RGB(178, 132, 235)
 };
+constexpr std::array<const wchar_t*, 3> kUiFonts{
+    L"Segoe UI", L"Arial", L"Consolas"
+};
 
 enum class Page { overview, preferences, about };
 
@@ -54,6 +57,13 @@ void update_game_process_status() {
     return kAccents[index];
 }
 
+[[nodiscard]] const wchar_t* ui_font_family() noexcept {
+    const auto index = g_preferences.font_variant < kUiFonts.size()
+        ? g_preferences.font_variant
+        : 0;
+    return kUiFonts[index];
+}
+
 void draw_text(
     HDC dc,
     const RECT& bounds,
@@ -65,7 +75,7 @@ void draw_text(
     HFONT font = CreateFontW(
         font_height, 0, 0, 0, font_weight, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, ui_font_family());
     const HGDIOBJ previous_font = SelectObject(dc, font);
     const int previous_mode = SetBkMode(dc, TRANSPARENT);
     const COLORREF previous_color = SetTextColor(dc, color);
@@ -225,16 +235,20 @@ void draw_page(HDC dc, const RECT& client) {
         RECT swatch{accent.right - 78, accent.top + 18, accent.right - 30, accent.bottom - 18};
         fill_rect(dc, swatch, accent_color());
 
-        RECT save_button{content_left, 402, content_left + 176, 450};
-        fill_rect(dc, save_button, accent_color());
-        RECT save_text = save_button;
-        draw_text(dc, save_text, L"Save preferences", 14, FW_BOLD, RGB(12, 19, 23));
-
-        RECT status{content_left + 192, 402, content_right, 450};
-        draw_text(dc, status, g_status.c_str(), 13, FW_NORMAL, kMuted);
+        RECT font_panel{content_left, 402, content_right, 450};
+        draw_panel(dc, font_panel);
+        RECT font_title{font_panel.left + 20, font_panel.top + 4,
+                        font_panel.right - 20, font_panel.top + 23};
+        RECT font_value{font_panel.left + 20, font_panel.top + 23,
+                        font_panel.right - 20, font_panel.bottom - 4};
+        draw_text(dc, font_title, L"Interface font", 12, FW_BOLD, kMuted);
+        draw_text(dc, font_value, kUiFonts[g_preferences.font_variant],
+                  14, FW_SEMIBOLD, accent_color());
 
         RECT profile_heading{content_left, 458, content_right, 476};
         draw_text(dc, profile_heading, L"Profile tools", 12, FW_BOLD, kMuted);
+        RECT status{content_left + 128, 458, content_right, 476};
+        draw_text(dc, status, g_status.c_str(), 11, FW_NORMAL, kMuted, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
         constexpr int profile_button_gap = 9;
         const int profile_button_width =
             (content_right - content_left - profile_button_gap * 3) / 4;
@@ -369,6 +383,7 @@ void import_profile(HWND owner) {
         L"Import profile: " + selected.filename().wstring() +
         L"\n\nCompact layout: " + (imported.compact_layout ? L"On" : L"Off") +
         L"\nShow diagnostics: " + (imported.show_diagnostics ? L"On" : L"Off") +
+        L"\nInterface font: " + std::wstring(kUiFonts[imported.font_variant]) +
         L"\nAccent: " + std::wstring(accent_names[imported.accent_variant]) +
         L"\nStartup page: " + std::wstring(page_names[imported.last_page]) +
         L"\nWindow size: " + std::to_wstring(imported.window_width) +
@@ -575,7 +590,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
             RECT compact{222, 142, 10000, 212};
             RECT diagnostics{222, 226, 10000, 296};
             RECT accent{222, 310, 10000, 380};
-            RECT save{222, 402, 398, 450};
+            RECT font{222, 402, 10000, 450};
             RECT client{};
             GetClientRect(window, &client);
             constexpr int profile_left = 222;
@@ -609,7 +624,9 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
                 g_preferences.accent_variant =
                     static_cast<std::uint8_t>((g_preferences.accent_variant + 1) % kAccents.size());
                 save_preferences();
-            } else if (contains(save, point)) {
+            } else if (contains(font, point)) {
+                g_preferences.font_variant = static_cast<std::uint8_t>(
+                    (g_preferences.font_variant + 1) % kUiFonts.size());
                 save_preferences();
             } else if (contains(import_bounds, point)) {
                 import_profile(window);

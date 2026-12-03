@@ -15,6 +15,8 @@ struct UiPreferences {
     std::uint32_t window_width{1020};
     std::uint32_t window_height{650};
     bool window_maximized{};
+    // 0 = Segoe UI, 1 = Arial, 2 = Consolas.
+    std::uint8_t font_variant{};
 
     friend constexpr bool operator==(const UiPreferences&, const UiPreferences&) = default;
 };
