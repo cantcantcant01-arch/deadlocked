@@ -207,6 +207,27 @@ int main() {
     preferences_error.clear();
 
     {
+        std::ofstream duplicate_maximized_file(preferences_file, std::ios::trunc);
+        assert(duplicate_maximized_file.is_open());
+        duplicate_maximized_file << "window_maximized=true\n"
+                                 << "window_maximized=false\n";
+    }
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(!preferences_error.empty());
+    assert(loaded_preferences == app::UiPreferences{});
+    preferences_error.clear();
+
+    {
+        std::ofstream invalid_maximized_file(preferences_file, std::ios::trunc);
+        assert(invalid_maximized_file.is_open());
+        invalid_maximized_file << "window_maximized=maybe\n";
+    }
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(!preferences_error.empty());
+    assert(loaded_preferences == app::UiPreferences{});
+    preferences_error.clear();
+
+    {
         std::ofstream compatible_file(preferences_file, std::ios::trunc);
         assert(compatible_file.is_open());
         compatible_file << "# comments and unknown future keys are allowed\n"
