@@ -201,7 +201,7 @@ void draw_page(HDC dc, const RECT& client) {
         RECT heading{content_left, 34, content_right, 76};
         RECT subheading{content_left, 78, content_right, 108};
         draw_text(dc, heading, L"Preferences", 29, FW_BOLD, kText);
-        draw_text(dc, subheading, L"These settings affect the desktop interface only", 15, FW_NORMAL, kMuted);
+        draw_text(dc, subheading, L"Desktop settings save automatically", 15, FW_NORMAL, kMuted);
 
         RECT compact{content_left, 142, content_right, 212};
         RECT diagnostics{content_left, 226, content_right, 296};
@@ -410,14 +410,14 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
             RECT reset{566, 480, 724, 522};
             if (contains(compact, point)) {
                 g_preferences.compact_layout = !g_preferences.compact_layout;
-                g_status = L"Unsaved changes";
+                save_preferences();
             } else if (contains(diagnostics, point)) {
                 g_preferences.show_diagnostics = !g_preferences.show_diagnostics;
-                g_status = L"Unsaved changes";
+                save_preferences();
             } else if (contains(accent, point)) {
                 g_preferences.accent_variant =
                     static_cast<std::uint8_t>((g_preferences.accent_variant + 1) % kAccents.size());
-                g_status = L"Unsaved changes";
+                save_preferences();
             } else if (contains(save, point)) {
                 save_preferences();
             } else if (contains(import_bounds, point)) {
