@@ -25,7 +25,7 @@ constexpr wchar_t kWindowClass[] = L"DeadlockedDesktopWindow";
 constexpr COLORREF kDarkBackground = RGB(16, 19, 27);
 constexpr COLORREF kDarkSidebar = RGB(20, 24, 33);
 constexpr COLORREF kDarkPanel = RGB(27, 32, 43);
-constexpr COLORREF kDarkDarkPanelEdge = RGB(48, 57, 73);
+constexpr COLORREF kDarkPanelEdge = RGB(48, 57, 73);
 constexpr COLORREF kDarkText = RGB(238, 242, 248);
 constexpr COLORREF kDarkMuted = RGB(157, 169, 187);
 constexpr COLORREF kWarning = RGB(235, 188, 112);
@@ -121,7 +121,7 @@ void fill_rect(HDC dc, const RECT& bounds, COLORREF color) {
 
 void draw_panel(HDC dc, const RECT& bounds) {
     HBRUSH brush = CreateSolidBrush(panel_color());
-    HPEN pen = CreatePen(PS_SOLID, 1, kDarpanel_edge_color());
+    HPEN pen = CreatePen(PS_SOLID, 1, panel_edge_color());
     const HGDIOBJ old_brush = SelectObject(dc, brush);
     const HGDIOBJ old_pen = SelectObject(dc, pen);
     RoundRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom, 14, 14);
@@ -626,7 +626,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
             RECT accent{222, 310, 10000, 380};
             RECT client{};
             GetClientRect(window, &client);
-            const int preference_midpoint = client.right / 2;
+            const int preference_midpoint = 222 + (client.right - 32 - 222) / 2;
             RECT font{222, 402, preference_midpoint, 450};
             RECT theme{preference_midpoint, 402, 10000, 450};
             constexpr int profile_left = 222;
