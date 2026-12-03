@@ -135,6 +135,49 @@ int main() {
     assert(!loaded_preferences.show_diagnostics);
     assert(loaded_preferences.accent_variant == 0);
 
+    app::UiPreferences invalid_preferences{true, false, 3};
+    assert(!app::save_ui_preferences(preferences_file, invalid_preferences, &preferences_error));
+    assert(!preferences_error.empty());
+    preferences_error.clear();
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(preferences_error.empty());
+    assert(loaded_preferences == updated_preferences);
+
+    {
+        std::ofstream invalid_file(preferences_file, std::ios::trunc);
+        assert(invalid_file.is_open());
+        invalid_file << "compact_layout=perhaps\\n"
+                     << "show_diagnostics=false\\n"
+                     << "accent_variant=99\\n";
+    }
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(!preferences_error.empty());
+    assert(loaded_preferences == app::UiPreferences{});
+    preferences_error.clear();
+
+    {
+        std::ofstream malformed_file(preferences_file, std::ios::trunc);
+        assert(malformed_file.is_open());
+        malformed_file << "this-is-not-a-setting\\n";
+    }
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(!preferences_error.empty());
+    assert(loaded_preferences == app::UiPreferences{});
+    preferences_error.clear();
+
+    {
+        std::ofstream compatible_file(preferences_file, std::ios::trunc);
+        assert(compatible_file.is_open());
+        compatible_file << "# comments and unknown future keys are allowed\\n"
+                        << "future_setting=enabled\\n"
+                        << " compact_layout = 1 \\n"
+                        << "show_diagnostics = false\\n"
+                        << "accent_variant = 2\\n";
+    }
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(preferences_error.empty());
+    assert((loaded_preferences == app::UiPreferences{true, false, 2}));
+
     std::filesystem::remove_all(test_directory, filesystem_error);
     return 0;
 }

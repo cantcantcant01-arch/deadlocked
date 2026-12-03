@@ -28,9 +28,9 @@ namespace {
     return value.substr(first, last - first + 1);
 }
 
-void set_error(std::string* error, const char* message) {
+void set_error(std::string* error, std::string message) {
     if (error != nullptr) {
-        *error = message;
+        *error = std::move(message);
     }
 }
 
@@ -67,12 +67,16 @@ UiPreferences load_ui_preferences(const std::filesystem::path& file, std::string
     std::ifstream input(file);
     if (!input.is_open()) {
         std::error_code exists_error;
-        if (std::filesystem::exists(file, exists_error) && !exists_error) {
+        const bool exists = std::filesystem::exists(file, exists_error);
+        if (exists || exists_error) {
             set_error(error, "Could not open the preferences file.");
         }
         return preferences;
     }
 
+    bool saw_compact_layout = false;
+    bool saw_show_diagnostics = false;
+    bool saw_accent_variant = false;
     std::string line;
     std::size_t line_number{};
     while (std::getline(input, line)) {
@@ -84,31 +88,51 @@ UiPreferences load_ui_preferences(const std::filesystem::path& file, std::string
 
         const auto separator = text.find('=');
         if (separator == std::string_view::npos) {
-            continue;
+            set_error(error, "Malformed preferences entry on line " +
+                std::to_string(line_number) + ".");
+            return {};
         }
 
         const auto key = trim(text.substr(0, separator));
         const auto value = trim(text.substr(separator + 1));
+        bool valid = true;
+
         if (key == "compact_layout") {
             bool parsed{};
-            if (parse_bool(value, parsed)) {
+            valid = !saw_compact_layout && parse_bool(value, parsed);
+            if (valid) {
                 preferences.compact_layout = parsed;
+                saw_compact_layout = true;
             }
         } else if (key == "show_diagnostics") {
             bool parsed{};
-            if (parse_bool(value, parsed)) {
+            valid = !saw_show_diagnostics && parse_bool(value, parsed);
+            if (valid) {
                 preferences.show_diagnostics = parsed;
+                saw_show_diagnostics = true;
             }
         } else if (key == "accent_variant") {
             std::uint8_t parsed{};
-            if (parse_accent(value, parsed)) {
+            valid = !saw_accent_variant && parse_accent(value, parsed);
+            if (valid) {
                 preferences.accent_variant = parsed;
+                saw_accent_variant = true;
             }
+        } else {
+            // Ignore unknown keys so newer profile files remain forward-compatible.
+            continue;
+        }
+
+        if (!valid) {
+            set_error(error, "Invalid or duplicate value for '" + std::string(key) +
+                "' on line " + std::to_string(line_number) + ".");
+            return {};
         }
     }
 
     if (input.bad()) {
         set_error(error, "An error occurred while reading the preferences file.");
+        return {};
     }
     return preferences;
 }
@@ -122,6 +146,10 @@ bool save_ui_preferences(
         error->clear();
     }
 
+    if (file.empty()) {
+        set_error(error, "The preferences file path is empty.");
+        return false;
+    }
     if (preferences.accent_variant > 2) {
         set_error(error, "The selected accent variant is out of range.");
         return false;
@@ -158,6 +186,12 @@ bool save_ui_preferences(
             std::filesystem::remove(temporary, filesystem_error);
             return false;
         }
+        output.close();
+        if (output.fail()) {
+            set_error(error, "Could not finish writing the preferences file.");
+            std::filesystem::remove(temporary, filesystem_error);
+            return false;
+        }
     }
 
 #ifdef _WIN32
@@ -170,13 +204,8 @@ bool save_ui_preferences(
         return false;
     }
 #else
+    // POSIX rename replaces an existing destination atomically.
     std::filesystem::rename(temporary, file, filesystem_error);
-    if (filesystem_error) {
-        filesystem_error.clear();
-        std::filesystem::remove(file, filesystem_error);
-        filesystem_error.clear();
-        std::filesystem::rename(temporary, file, filesystem_error);
-    }
     if (filesystem_error) {
         set_error(error, "Could not replace the preferences file.");
         std::filesystem::remove(temporary, filesystem_error);

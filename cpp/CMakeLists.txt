@@ -44,7 +44,7 @@ if(WIN32)
     endif()
 
     add_executable(deadlocked_desktop WIN32 src/windows_app.cpp)
-    target_link_libraries(deadlocked_desktop PRIVATE deadlocked_shared deadlocked_windows_platform user32 gdi32)
+    target_link_libraries(deadlocked_desktop PRIVATE deadlocked_shared deadlocked_windows_platform user32 gdi32 comdlg32)
     target_compile_features(deadlocked_desktop PRIVATE cxx_std_20)
     target_compile_definitions(deadlocked_desktop PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
 

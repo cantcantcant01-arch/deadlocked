@@ -6,12 +6,14 @@
 #endif
 #include <windows.h>
 #include <windowsx.h>
+#include <commdlg.h>
 
 #include "deadlocked/app_preferences.hpp"
 #include "deadlocked/windows_process.hpp"
 
 #include <array>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 namespace {
@@ -105,6 +107,12 @@ void draw_navigation_item(HDC dc, const RECT& bounds, const wchar_t* label, bool
     text_bounds.left += 18;
     draw_text(dc, text_bounds, label, 16, selected ? FW_SEMIBOLD : FW_NORMAL,
               selected ? kText : kMuted);
+}
+
+void draw_action_button(HDC dc, const RECT& bounds, const wchar_t* label, COLORREF color) {
+    fill_rect(dc, bounds, color);
+    RECT text_bounds = bounds;
+    draw_text(dc, text_bounds, label, 13, FW_BOLD, RGB(12, 19, 23));
 }
 
 void draw_toggle(HDC dc, const RECT& bounds, const wchar_t* heading,
@@ -222,6 +230,15 @@ void draw_page(HDC dc, const RECT& client) {
 
         RECT status{content_left + 192, 402, content_right, 450};
         draw_text(dc, status, g_status.c_str(), 13, FW_NORMAL, kMuted);
+
+        RECT profile_heading{content_left, 458, content_right, 476};
+        draw_text(dc, profile_heading, L"Profile tools", 12, FW_BOLD, kMuted);
+        RECT import_button{content_left, 480, content_left + 158, 522};
+        RECT export_button{content_left + 172, 480, content_left + 330, 522};
+        RECT reset_button{content_left + 344, 480, content_left + 502, 522};
+        draw_action_button(dc, import_button, L"Import profile", accent_color());
+        draw_action_button(dc, export_button, L"Export profile", accent_color());
+        draw_action_button(dc, reset_button, L"Restore defaults", RGB(206, 174, 124));
         return;
     }
 
@@ -270,6 +287,78 @@ void save_preferences() {
     }
 }
 
+[[nodiscard]] std::filesystem::path choose_profile_path(HWND owner, bool save) {
+    std::array<wchar_t, 32768> selected_path{};
+    constexpr wchar_t filter[] =
+        L"Deadlocked UI profile (*.ini)\0*.ini\0All files (*.*)\0*.*\0";
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = owner;
+    dialog.lpstrFilter = filter;
+    dialog.lpstrFile = selected_path.data();
+    dialog.nMaxFile = static_cast<DWORD>(selected_path.size());
+    dialog.lpstrDefExt = L"ini";
+    dialog.Flags = OFN_EXPLORER | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR |
+        (save ? OFN_OVERWRITEPROMPT : (OFN_FILEMUSTEXIST | OFN_HIDEREADONLY));
+
+    const BOOL accepted = save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog);
+    return accepted != FALSE ? std::filesystem::path(selected_path.data())
+                             : std::filesystem::path{};
+}
+
+void import_profile(HWND owner) {
+    const auto selected = choose_profile_path(owner, false);
+    if (selected.empty()) {
+        return;
+    }
+
+    std::string error;
+    const auto imported = deadlocked::app::load_ui_preferences(selected, &error);
+    if (!error.empty()) {
+        g_status = L"Import failed: " + std::wstring(error.begin(), error.end());
+        InvalidateRect(owner, nullptr, FALSE);
+        return;
+    }
+
+    g_preferences = imported;
+    if (deadlocked::app::save_ui_preferences(g_preferences_file, g_preferences, &error)) {
+        g_status = L"Profile imported and saved";
+    } else {
+        g_status = L"Profile imported, but saving active settings failed";
+        if (!error.empty()) {
+            g_status += L": " + std::wstring(error.begin(), error.end());
+        }
+    }
+    InvalidateRect(owner, nullptr, FALSE);
+}
+
+void export_profile(HWND owner) {
+    const auto selected = choose_profile_path(owner, true);
+    if (selected.empty()) {
+        return;
+    }
+
+    std::string error;
+    if (deadlocked::app::save_ui_preferences(selected, g_preferences, &error)) {
+        g_status = L"Profile exported";
+    } else {
+        g_status = L"Export failed";
+        if (!error.empty()) {
+            g_status += L": " + std::wstring(error.begin(), error.end());
+        }
+    }
+    InvalidateRect(owner, nullptr, FALSE);
+}
+
+void restore_default_preferences(HWND owner) {
+    g_preferences = UiPreferences{};
+    save_preferences();
+    if (g_status == L"Saved to your Windows AppData folder") {
+        g_status = L"Defaults restored and saved";
+    }
+    InvalidateRect(owner, nullptr, FALSE);
+}
+
 [[nodiscard]] bool contains(const RECT& bounds, POINT point) noexcept {
     return point.x >= bounds.left && point.x < bounds.right &&
            point.y >= bounds.top && point.y < bounds.bottom;
@@ -309,6 +398,9 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
             RECT diagnostics{222, 226, 10000, 296};
             RECT accent{222, 310, 10000, 380};
             RECT save{222, 402, 398, 450};
+            RECT import{222, 480, 380, 522};
+            RECT export{394, 480, 552, 522};
+            RECT reset{566, 480, 724, 522};
             if (contains(compact, point)) {
                 g_preferences.compact_layout = !g_preferences.compact_layout;
                 g_status = L"Unsaved changes";
@@ -321,6 +413,12 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
                 g_status = L"Unsaved changes";
             } else if (contains(save, point)) {
                 save_preferences();
+            } else if (contains(import, point)) {
+                import_profile(window);
+            } else if (contains(export, point)) {
+                export_profile(window);
+            } else if (contains(reset, point)) {
+                restore_default_preferences(window);
             }
         }
         InvalidateRect(window, nullptr, FALSE);
