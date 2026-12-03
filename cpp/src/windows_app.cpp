@@ -175,12 +175,16 @@ void draw_page(HDC dc, const RECT& client) {
             RECT note_title{note.left + 20, note.top + 18, note.right - 16, note.top + 48};
             RECT note_body{note.left + 20, note.top + 56, note.right - 20, note.bottom - 18};
             draw_text(dc, note_title, L"Current milestone", 17, FW_SEMIBOLD, kText);
-            draw_text(
-                dc, note_body,
-                L"The desktop shell is running and its local interface preferences can be saved. "
-                L"It does not attach to CS2, inspect game memory, draw an in-game overlay, or "
-                L"implement game features.",
-                15, FW_NORMAL, kMuted, DT_LEFT | DT_TOP | DT_WORDBREAK);
+            std::wstring diagnostics_text =
+                L"CS2 check: Windows process list only; no game-memory access.\n";
+            if (g_cs2_pid.has_value()) {
+                diagnostics_text += L"Detected process ID: " + std::to_wstring(*g_cs2_pid) + L"\n";
+            } else {
+                diagnostics_text += L"CS2 process: Not detected\n";
+            }
+            diagnostics_text += L"\nUI preferences file:\n" + g_preferences_file.wstring();
+            draw_text(dc, note_body, diagnostics_text.c_str(),
+                      14, FW_NORMAL, kMuted, DT_LEFT | DT_TOP | DT_WORDBREAK);
         }
         return;
     }
@@ -260,6 +264,9 @@ void save_preferences() {
         g_status = L"Saved to your Windows AppData folder";
     } else {
         g_status = L"Could not save preferences";
+        if (!error.empty()) {
+            g_status += L": " + std::wstring(error.begin(), error.end());
+        }
     }
 }
 
@@ -367,6 +374,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
     g_preferences = deadlocked::app::load_ui_preferences(g_preferences_file, &load_error);
     if (!load_error.empty()) {
         g_status = L"Could not load saved preferences; using defaults";
+        g_status += L": " + std::wstring(load_error.begin(), load_error.end());
     }
 
     WNDCLASSEXW window_class{};
