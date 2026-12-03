@@ -170,6 +170,15 @@ int main() {
     assert(preferences_error.empty());
     assert(loaded_preferences == updated_preferences);
 
+    const auto assert_invalid_backup_contents = [](const std::filesystem::path& backup_path) {
+        std::ifstream backup_file(backup_path);
+        assert(backup_file.is_open());
+        std::string line;
+        assert(std::getline(backup_file, line) && line == "accent_variant=1");
+        assert(std::getline(backup_file, line) && line == "accent_variant=2");
+        assert(!std::getline(backup_file, line));
+    };
+
     {
         std::ofstream duplicate_file(preferences_file, std::ios::trunc);
         assert(duplicate_file.is_open());
@@ -182,6 +191,7 @@ int main() {
     assert(loaded_preferences == app::UiPreferences{});
     assert(!std::filesystem::exists(preferences_file));
     assert(std::filesystem::exists(test_directory / "ui.ini.bak"));
+    assert_invalid_backup_contents(test_directory / "ui.ini.bak");
     preferences_error.clear();
 
     {
@@ -194,6 +204,8 @@ int main() {
     assert(!preferences_error.empty());
     assert(loaded_preferences == app::UiPreferences{});
     assert(std::filesystem::exists(test_directory / "ui.ini.bak.1"));
+    assert_invalid_backup_contents(test_directory / "ui.ini.bak");
+    assert_invalid_backup_contents(test_directory / "ui.ini.bak.1");
     preferences_error.clear();
 
     {
@@ -205,6 +217,7 @@ int main() {
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
     assert(!preferences_error.empty());
     assert(loaded_preferences == app::UiPreferences{});
+    assert(std::filesystem::exists(preferences_file));
     preferences_error.clear();
 
     {
