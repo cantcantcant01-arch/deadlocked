@@ -12,6 +12,8 @@ struct UiPreferences {
     std::uint8_t accent_variant{};
     // Page values: 0 = Overview, 1 = Preferences, 2 = About.
     std::uint8_t last_page{};
+    std::uint32_t window_width{1020};
+    std::uint32_t window_height{650};
 
     friend constexpr bool operator==(const UiPreferences&, const UiPreferences&) = default;
 };

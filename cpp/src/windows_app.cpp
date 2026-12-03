@@ -322,6 +322,11 @@ void import_profile(HWND owner) {
 
     g_preferences = imported;
     g_page = static_cast<Page>(g_preferences.last_page);
+    SetWindowPos(
+        owner, nullptr, 0, 0,
+        static_cast<int>(g_preferences.window_width),
+        static_cast<int>(g_preferences.window_height),
+        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     if (deadlocked::app::save_ui_preferences(g_preferences_file, g_preferences, &error)) {
         g_status = L"Profile imported and saved";
     } else {
@@ -354,11 +359,41 @@ void export_profile(HWND owner) {
 void restore_default_preferences(HWND owner) {
     g_preferences = UiPreferences{};
     g_page = Page::overview;
+    SetWindowPos(
+        owner, nullptr, 0, 0,
+        static_cast<int>(g_preferences.window_width),
+        static_cast<int>(g_preferences.window_height),
+        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     save_preferences();
     if (g_status == L"Saved to your Windows AppData folder") {
         g_status = L"Defaults restored and saved";
     }
     InvalidateRect(owner, nullptr, FALSE);
+}
+
+void save_window_size(HWND window) {
+    WINDOWPLACEMENT placement{};
+    placement.length = sizeof(placement);
+    if (!GetWindowPlacement(window, &placement)) {
+        return;
+    }
+
+    const auto width = placement.rcNormalPosition.right - placement.rcNormalPosition.left;
+    const auto height = placement.rcNormalPosition.bottom - placement.rcNormalPosition.top;
+    if (width < 760 || width > 4096 || height < 540 || height > 4096) {
+        return;
+    }
+
+    const auto new_width = static_cast<std::uint32_t>(width);
+    const auto new_height = static_cast<std::uint32_t>(height);
+    if (g_preferences.window_width == new_width &&
+        g_preferences.window_height == new_height) {
+        return;
+    }
+
+    g_preferences.window_width = new_width;
+    g_preferences.window_height = new_height;
+    save_preferences();
 }
 
 [[nodiscard]] bool contains(const RECT& bounds, POINT point) noexcept {
@@ -462,7 +497,11 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
         EndPaint(window, &paint);
         return 0;
     }
+    case WM_EXITSIZEMOVE:
+        save_window_size(window);
+        return 0;
     case WM_DESTROY:
+        save_window_size(window);
         KillTimer(window, 1);
         PostQuitMessage(0);
         return 0;
@@ -505,8 +544,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
         WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT,
         CW_USEDEFAULT,
-        1020,
-        650,
+        static_cast<int>(g_preferences.window_width),
+        static_cast<int>(g_preferences.window_height),
         nullptr,
         nullptr,
         instance,

@@ -61,6 +61,22 @@ void set_error(std::string* error, std::string message) {
     return true;
 }
 
+[[nodiscard]] bool parse_bounded_u32(
+    const std::string_view value,
+    const std::uint32_t minimum,
+    const std::uint32_t maximum,
+    std::uint32_t& result
+) noexcept {
+    std::uint64_t parsed{};
+    const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), parsed);
+    if (error != std::errc{} || end != value.data() + value.size() ||
+        parsed < minimum || parsed > maximum) {
+        return false;
+    }
+    result = static_cast<std::uint32_t>(parsed);
+    return true;
+}
+
 } // namespace
 
 UiPreferences load_ui_preferences(const std::filesystem::path& file, std::string* error) {
@@ -83,6 +99,8 @@ UiPreferences load_ui_preferences(const std::filesystem::path& file, std::string
     bool saw_show_diagnostics = false;
     bool saw_accent_variant = false;
     bool saw_last_page = false;
+    bool saw_window_width = false;
+    bool saw_window_height = false;
     std::string line;
     std::size_t line_number{};
     while (std::getline(input, line)) {
@@ -131,6 +149,20 @@ UiPreferences load_ui_preferences(const std::filesystem::path& file, std::string
                 preferences.last_page = parsed;
                 saw_last_page = true;
             }
+        } else if (key == "window_width") {
+            std::uint32_t parsed{};
+            valid = !saw_window_width && parse_bounded_u32(value, 760, 4096, parsed);
+            if (valid) {
+                preferences.window_width = parsed;
+                saw_window_width = true;
+            }
+        } else if (key == "window_height") {
+            std::uint32_t parsed{};
+            valid = !saw_window_height && parse_bounded_u32(value, 540, 4096, parsed);
+            if (valid) {
+                preferences.window_height = parsed;
+                saw_window_height = true;
+            }
         } else {
             // Ignore unknown keys so newer profile files remain forward-compatible.
             continue;
@@ -171,6 +203,14 @@ bool save_ui_preferences(
         set_error(error, "The selected desktop page is out of range.");
         return false;
     }
+    if (preferences.window_width < 760 || preferences.window_width > 4096) {
+        set_error(error, "The desktop window width must be between 760 and 4096 pixels.");
+        return false;
+    }
+    if (preferences.window_height < 540 || preferences.window_height > 4096) {
+        set_error(error, "The desktop window height must be between 540 and 4096 pixels.");
+        return false;
+    }
 
     std::error_code filesystem_error;
     const auto parent = file.parent_path();
@@ -196,7 +236,9 @@ bool save_ui_preferences(
                << "compact_layout=" << (preferences.compact_layout ? "true" : "false") << '\n'
                << "show_diagnostics=" << (preferences.show_diagnostics ? "true" : "false") << '\n'
                << "accent_variant=" << static_cast<unsigned int>(preferences.accent_variant) << '\n'
-               << "last_page=" << static_cast<unsigned int>(preferences.last_page) << '\n';
+               << "last_page=" << static_cast<unsigned int>(preferences.last_page) << '\n'
+               << "window_width=" << preferences.window_width << '\n'
+               << "window_height=" << preferences.window_height << '\n';
         output.flush();
         if (!output.good()) {
             set_error(error, "Could not write the preferences file.");

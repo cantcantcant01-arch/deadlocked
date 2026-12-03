@@ -110,7 +110,7 @@ int main() {
     auto loaded_preferences = app::load_ui_preferences(preferences_file);
     assert(loaded_preferences == app::UiPreferences{});
 
-    app::UiPreferences saved_preferences{true, false, 2, 2};
+    app::UiPreferences saved_preferences{true, false, 2, 2, 1280, 800};
     std::string preferences_error;
     assert(app::save_ui_preferences(preferences_file, saved_preferences, &preferences_error));
     assert(preferences_error.empty());
@@ -118,7 +118,7 @@ int main() {
     assert(preferences_error.empty());
     assert(loaded_preferences == saved_preferences);
 
-    app::UiPreferences updated_preferences{false, true, 1, 1};
+    app::UiPreferences updated_preferences{false, true, 1, 1, 1440, 900};
     assert(app::save_ui_preferences(preferences_file, updated_preferences, &preferences_error));
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
     assert(loaded_preferences == updated_preferences);
@@ -131,8 +131,24 @@ int main() {
     assert(preferences_error.empty());
     assert(loaded_preferences == updated_preferences);
 
-    app::UiPreferences invalid_page_preferences{true, false, 1, 3};
+    app::UiPreferences invalid_page_preferences{true, false, 1, 3, 1020, 650};
     assert(!app::save_ui_preferences(preferences_file, invalid_page_preferences, &preferences_error));
+    assert(!preferences_error.empty());
+    preferences_error.clear();
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(preferences_error.empty());
+    assert(loaded_preferences == updated_preferences);
+
+    app::UiPreferences invalid_width_preferences{true, false, 1, 1, 500, 650};
+    assert(!app::save_ui_preferences(preferences_file, invalid_width_preferences, &preferences_error));
+    assert(!preferences_error.empty());
+    preferences_error.clear();
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    assert(preferences_error.empty());
+    assert(loaded_preferences == updated_preferences);
+
+    app::UiPreferences invalid_height_preferences{true, false, 1, 1, 1020, 400};
+    assert(!app::save_ui_preferences(preferences_file, invalid_height_preferences, &preferences_error));
     assert(!preferences_error.empty());
     preferences_error.clear();
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
@@ -169,11 +185,13 @@ int main() {
                         << " compact_layout = 1 \n"
                         << "show_diagnostics = false\n"
                         << "accent_variant = 2\n"
-                        << "last_page = 2\n";
+                        << "last_page = 2\n"
+                        << "window_width = 1366\n"
+                        << "window_height = 768\n";
     }
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
     assert(preferences_error.empty());
-    assert((loaded_preferences == app::UiPreferences{true, false, 2, 2}));
+    assert((loaded_preferences == app::UiPreferences{true, false, 2, 2, 1366, 768}));
 
     {
         std::ofstream legacy_file(preferences_file, std::ios::trunc);
@@ -184,7 +202,7 @@ int main() {
     }
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
     assert(preferences_error.empty());
-    assert((loaded_preferences == app::UiPreferences{true, false, 1, 0}));
+    assert((loaded_preferences == app::UiPreferences{true, false, 1, 0, 1020, 650}));
 
     std::filesystem::remove_all(test_directory, filesystem_error);
     return 0;
