@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <windowsx.h>
 
 #include "deadlocked/app_preferences.hpp"
 
@@ -137,8 +138,8 @@ void draw_page(HDC dc, const RECT& client) {
 
         const int gap = 14;
         const int card_width = (content_right - content_left - gap * 2) / 3;
-        const int top = 142;
-        const int bottom = 262;
+        const int top = g_preferences.compact_layout ? 128 : 142;
+        const int bottom = g_preferences.compact_layout ? 232 : 262;
         const std::array<const wchar_t*, 3> names{L"DESKTOP APP", L"GAME CONNECTION", L"FEATURES"};
         const std::array<const wchar_t*, 3> values{L"Running", L"Not connected", L"Scaffold only"};
         const std::array<COLORREF, 3> colors{accent_color(), kWarning, kWarning};
@@ -155,17 +156,20 @@ void draw_page(HDC dc, const RECT& client) {
             draw_text(dc, value, values[index], 19, FW_SEMIBOLD, colors[index]);
         }
 
-        RECT note{content_left, 284, content_right, client.bottom - 28};
-        draw_panel(dc, note);
-        RECT note_title{note.left + 20, note.top + 18, note.right - 16, note.top + 48};
-        RECT note_body{note.left + 20, note.top + 56, note.right - 20, note.bottom - 18};
-        draw_text(dc, note_title, L"Current milestone", 17, FW_SEMIBOLD, kText);
-        draw_text(
-            dc, note_body,
-            L"The desktop shell is running and its local interface preferences can be saved. "
-            L"It does not attach to CS2, inspect game memory, draw an in-game overlay, or "
-            L"implement game features.",
-            15, FW_NORMAL, kMuted, DT_LEFT | DT_TOP | DT_WORDBREAK);
+        if (g_preferences.show_diagnostics) {
+            const int note_top = g_preferences.compact_layout ? 250 : 284;
+            RECT note{content_left, note_top, content_right, client.bottom - 28};
+            draw_panel(dc, note);
+            RECT note_title{note.left + 20, note.top + 18, note.right - 16, note.top + 48};
+            RECT note_body{note.left + 20, note.top + 56, note.right - 20, note.bottom - 18};
+            draw_text(dc, note_title, L"Current milestone", 17, FW_SEMIBOLD, kText);
+            draw_text(
+                dc, note_body,
+                L"The desktop shell is running and its local interface preferences can be saved. "
+                L"It does not attach to CS2, inspect game memory, draw an in-game overlay, or "
+                L"implement game features.",
+                15, FW_NORMAL, kMuted, DT_LEFT | DT_TOP | DT_WORDBREAK);
+        }
         return;
     }
 
@@ -225,7 +229,6 @@ void draw_page(HDC dc, const RECT& client) {
 }
 
 [[nodiscard]] std::filesystem::path preferences_path() {
-    wchar_t* app_data = nullptr;
     const DWORD length = GetEnvironmentVariableW(L"APPDATA", nullptr, 0);
     if (length == 0) {
         return std::filesystem::temp_directory_path() / L"Deadlocked" / L"ui.ini";
