@@ -77,9 +77,44 @@ void set_error(std::string* error, std::string message) {
     return true;
 }
 
+void report_invalid_preferences(
+    const std::filesystem::path& file,
+    std::string message,
+    const bool preserve_invalid,
+    std::string* error
+) {
+    if (preserve_invalid) {
+        std::error_code filesystem_error;
+        auto backup = file;
+        backup += ".bak";
+
+        std::uint32_t suffix = 1;
+        while (std::filesystem::exists(backup, filesystem_error) && !filesystem_error) {
+            backup = file;
+            backup += ".bak." + std::to_string(suffix++);
+        }
+
+        if (!filesystem_error) {
+            std::filesystem::rename(file, backup, filesystem_error);
+        }
+
+        if (!filesystem_error) {
+            message += " A non-overwriting .bak backup was preserved beside the original file.";
+        } else {
+            message += " Could not create a backup: " + filesystem_error.message() + ".";
+        }
+    }
+
+    set_error(error, std::move(message));
+}
+
 } // namespace
 
-UiPreferences load_ui_preferences(const std::filesystem::path& file, std::string* error) {
+UiPreferences load_ui_preferences(
+    const std::filesystem::path& file,
+    std::string* error,
+    const bool preserve_invalid
+) {
     if (error != nullptr) {
         error->clear();
     }
@@ -94,6 +129,12 @@ UiPreferences load_ui_preferences(const std::filesystem::path& file, std::string
         }
         return preferences;
     }
+
+    const auto invalid_preferences = [&](std::string message) {
+        input.close();
+        report_invalid_preferences(file, std::move(message), preserve_invalid, error);
+        return UiPreferences{};
+    };
 
     bool saw_compact_layout = false;
     bool saw_show_diagnostics = false;
@@ -113,9 +154,8 @@ UiPreferences load_ui_preferences(const std::filesystem::path& file, std::string
 
         const auto separator = text.find('=');
         if (separator == std::string_view::npos) {
-            set_error(error, "Malformed preferences entry on line " +
-                std::to_string(line_number) + ".");
-            return {};
+            return invalid_preferences(
+                "Malformed preferences entry on line " + std::to_string(line_number) + ".");
         }
 
         const auto key = trim(text.substr(0, separator));
@@ -177,9 +217,9 @@ UiPreferences load_ui_preferences(const std::filesystem::path& file, std::string
         }
 
         if (!valid) {
-            set_error(error, "Invalid or duplicate value for '" + std::string(key) +
+            return invalid_preferences(
+                "Invalid or duplicate value for '" + std::string(key) +
                 "' on line " + std::to_string(line_number) + ".");
-            return {};
         }
     }
 

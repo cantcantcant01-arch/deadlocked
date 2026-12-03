@@ -168,9 +168,24 @@ int main() {
         duplicate_file << "accent_variant=1\n"
                        << "accent_variant=2\n";
     }
-    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error, true);
+    assert(!preferences_error.empty());
+    assert(preferences_error.find("non-overwriting .bak backup") != std::string::npos);
+    assert(loaded_preferences == app::UiPreferences{});
+    assert(!std::filesystem::exists(preferences_file));
+    assert(std::filesystem::exists(test_directory / "ui.ini.bak"));
+    preferences_error.clear();
+
+    {
+        std::ofstream repeated_invalid_file(preferences_file, std::ios::trunc);
+        assert(repeated_invalid_file.is_open());
+        repeated_invalid_file << "accent_variant=1\n"
+                              << "accent_variant=2\n";
+    }
+    loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error, true);
     assert(!preferences_error.empty());
     assert(loaded_preferences == app::UiPreferences{});
+    assert(std::filesystem::exists(test_directory / "ui.ini.bak.1"));
     preferences_error.clear();
 
     {
