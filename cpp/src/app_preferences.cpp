@@ -101,6 +101,7 @@ UiPreferences load_ui_preferences(const std::filesystem::path& file, std::string
     bool saw_last_page = false;
     bool saw_window_width = false;
     bool saw_window_height = false;
+    bool saw_window_maximized = false;
     std::string line;
     std::size_t line_number{};
     while (std::getline(input, line)) {
@@ -162,6 +163,13 @@ UiPreferences load_ui_preferences(const std::filesystem::path& file, std::string
             if (valid) {
                 preferences.window_height = parsed;
                 saw_window_height = true;
+            }
+        } else if (key == "window_maximized") {
+            bool parsed{};
+            valid = !saw_window_maximized && parse_bool(value, parsed);
+            if (valid) {
+                preferences.window_maximized = parsed;
+                saw_window_maximized = true;
             }
         } else {
             // Ignore unknown keys so newer profile files remain forward-compatible.
@@ -238,7 +246,8 @@ bool save_ui_preferences(
                << "accent_variant=" << static_cast<unsigned int>(preferences.accent_variant) << '\n'
                << "last_page=" << static_cast<unsigned int>(preferences.last_page) << '\n'
                << "window_width=" << preferences.window_width << '\n'
-               << "window_height=" << preferences.window_height << '\n';
+               << "window_height=" << preferences.window_height << '\n'
+               << "window_maximized=" << (preferences.window_maximized ? "true" : "false") << '\n';
         output.flush();
         if (!output.good()) {
             set_error(error, "Could not write the preferences file.");

@@ -39,6 +39,7 @@ std::filesystem::path g_preferences_file;
 Page g_page{Page::overview};
 std::wstring g_status{L"Default preferences loaded"};
 std::optional<std::uint32_t> g_cs2_pid;
+bool g_window_ready{};
 
 void update_game_process_status() {
     // Enumerate process names only; do not open CS2 or inspect its memory.
@@ -348,6 +349,7 @@ void import_profile(HWND owner) {
         L"\nStartup page: " + std::wstring(page_names[imported.last_page]) +
         L"\nWindow size: " + std::to_wstring(imported.window_width) +
         L" x " + std::to_wstring(imported.window_height) +
+        L"\nWindow state: " + (imported.window_maximized ? L"Maximized" : L"Windowed") +
         L"\n\nApply these settings?";
     if (MessageBoxW(
             owner,
@@ -361,11 +363,17 @@ void import_profile(HWND owner) {
 
     g_preferences = imported;
     g_page = static_cast<Page>(g_preferences.last_page);
+    g_window_ready = false;
+    ShowWindow(owner, SW_RESTORE);
     SetWindowPos(
         owner, nullptr, 0, 0,
         static_cast<int>(g_preferences.window_width),
         static_cast<int>(g_preferences.window_height),
         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (g_preferences.window_maximized) {
+        ShowWindow(owner, SW_MAXIMIZE);
+    }
+    g_window_ready = true;
     if (deadlocked::app::save_ui_preferences(g_preferences_file, g_preferences, &error)) {
         g_status = L"Profile imported and saved";
     } else {
@@ -398,7 +406,7 @@ void export_profile(HWND owner) {
 void restore_default_preferences(HWND owner) {
     const int answer = MessageBoxW(
         owner,
-        L"Restore all desktop UI preferences to their defaults? This will replace your saved layout, accent, page, and window size.",
+        L"Restore all desktop UI preferences to their defaults? This will replace your saved layout, accent, page, window size, and maximized state.",
         L"Restore defaults",
         MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2);
     if (answer != IDYES) {
@@ -407,11 +415,14 @@ void restore_default_preferences(HWND owner) {
 
     g_preferences = UiPreferences{};
     g_page = Page::overview;
+    g_window_ready = false;
+    ShowWindow(owner, SW_RESTORE);
     SetWindowPos(
         owner, nullptr, 0, 0,
         static_cast<int>(g_preferences.window_width),
         static_cast<int>(g_preferences.window_height),
         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    g_window_ready = true;
     save_preferences();
     if (g_status == L"Saved to your Windows AppData folder") {
         g_status = L"Defaults restored and saved";
@@ -434,13 +445,16 @@ void save_window_size(HWND window) {
 
     const auto new_width = static_cast<std::uint32_t>(width);
     const auto new_height = static_cast<std::uint32_t>(height);
+    const bool maximized = IsZoomed(window) != FALSE;
     if (g_preferences.window_width == new_width &&
-        g_preferences.window_height == new_height) {
+        g_preferences.window_height == new_height &&
+        g_preferences.window_maximized == maximized) {
         return;
     }
 
     g_preferences.window_width = new_width;
     g_preferences.window_height = new_height;
+    g_preferences.window_maximized = maximized;
     save_preferences();
 }
 
@@ -459,6 +473,13 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
     }
     case WM_ERASEBKGND:
         return 1;
+    case WM_SIZE:
+        if (g_window_ready && w_param != SIZE_MINIMIZED &&
+            (w_param == SIZE_MAXIMIZED ||
+             (w_param == SIZE_RESTORED && g_preferences.window_maximized))) {
+            save_window_size(window);
+        }
+        return 0;
     case WM_TIMER:
         if (w_param == 1) {
             const auto previous_pid = g_cs2_pid;
@@ -658,8 +679,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
 
     update_game_process_status();
     SetTimer(window, 1, 1500, nullptr);
-    ShowWindow(window, show_command);
+    ShowWindow(window, g_preferences.window_maximized ? SW_SHOWMAXIMIZED : show_command);
     UpdateWindow(window);
+    g_window_ready = true;
 
     MSG message{};
     for (;;) {

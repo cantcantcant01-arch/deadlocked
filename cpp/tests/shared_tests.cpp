@@ -110,7 +110,7 @@ int main() {
     auto loaded_preferences = app::load_ui_preferences(preferences_file);
     assert(loaded_preferences == app::UiPreferences{});
 
-    app::UiPreferences saved_preferences{true, false, 2, 2, 1280, 800};
+    app::UiPreferences saved_preferences{true, false, 2, 2, 1280, 800, true};
     std::string preferences_error;
     assert(app::save_ui_preferences(preferences_file, saved_preferences, &preferences_error));
     assert(preferences_error.empty());
@@ -118,7 +118,7 @@ int main() {
     assert(preferences_error.empty());
     assert(loaded_preferences == saved_preferences);
 
-    app::UiPreferences updated_preferences{false, true, 1, 1, 1440, 900};
+    app::UiPreferences updated_preferences{false, true, 1, 1, 1440, 900, false};
     assert(app::save_ui_preferences(preferences_file, updated_preferences, &preferences_error));
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
     assert(loaded_preferences == updated_preferences);
@@ -216,11 +216,12 @@ int main() {
                         << "accent_variant = 2\n"
                         << "last_page = 2\n"
                         << "window_width = 1366\n"
-                        << "window_height = 768\n";
+                        << "window_height = 768\n"
+                        << "window_maximized = true\n";
     }
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
     assert(preferences_error.empty());
-    assert((loaded_preferences == app::UiPreferences{true, false, 2, 2, 1366, 768}));
+    assert((loaded_preferences == app::UiPreferences{true, false, 2, 2, 1366, 768, true}));
 
     {
         std::ofstream legacy_file(preferences_file, std::ios::trunc);
@@ -231,7 +232,7 @@ int main() {
     }
     loaded_preferences = app::load_ui_preferences(preferences_file, &preferences_error);
     assert(preferences_error.empty());
-    assert((loaded_preferences == app::UiPreferences{true, false, 1, 0, 1020, 650}));
+    assert((loaded_preferences == app::UiPreferences{true, false, 1, 0, 1020, 650, false}));
 
     std::filesystem::remove_all(test_directory, filesystem_error);
     return 0;
