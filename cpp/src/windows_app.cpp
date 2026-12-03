@@ -445,7 +445,10 @@ void save_window_size(HWND window) {
 
     const auto new_width = static_cast<std::uint32_t>(width);
     const auto new_height = static_cast<std::uint32_t>(height);
-    const bool maximized = IsZoomed(window) != FALSE;
+    // IsZoomed is false for minimized windows, so preserve the pre-minimize state.
+    const bool maximized = IsIconic(window) != FALSE
+        ? g_preferences.window_maximized
+        : IsZoomed(window) != FALSE;
     if (g_preferences.window_width == new_width &&
         g_preferences.window_height == new_height &&
         g_preferences.window_maximized == maximized) {
