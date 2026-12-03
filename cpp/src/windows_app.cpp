@@ -8,6 +8,7 @@
 #include <windowsx.h>
 
 #include "deadlocked/app_preferences.hpp"
+#include "deadlocked/windows_process.hpp"
 
 #include <array>
 #include <filesystem>
@@ -35,6 +36,12 @@ UiPreferences g_preferences{};
 std::filesystem::path g_preferences_file;
 Page g_page{Page::overview};
 std::wstring g_status{L"Default preferences loaded"};
+std::optional<std::uint32_t> g_cs2_pid;
+
+void update_game_process_status() {
+    // Enumerate process names only; do not open CS2 or inspect its memory.
+    g_cs2_pid = deadlocked::win32::Process::find_process_id(L"cs2.exe");
+}
 
 [[nodiscard]] COLORREF accent_color() noexcept {
     const auto index = g_preferences.accent_variant < kAccents.size()
@@ -144,8 +151,9 @@ void draw_page(HDC dc, const RECT& client) {
         const int card_width = (content_right - content_left - gap * 2) / 3;
         const int top = g_preferences.compact_layout ? 128 : 142;
         const int bottom = g_preferences.compact_layout ? 232 : 262;
-        const std::array<const wchar_t*, 3> names{L"DESKTOP APP", L"GAME CONNECTION", L"FEATURES"};
-        const std::array<const wchar_t*, 3> values{L"Running", L"Not connected", L"Scaffold only"};
+        const std::array<const wchar_t*, 3> names{L"DESKTOP APP", L"CS2 PROCESS", L"FEATURES"};
+        const wchar_t* process_status = g_cs2_pid.has_value() ? L"Detected" : L"Not detected";
+        const std::array<const wchar_t*, 3> values{L"Running", process_status, L"Scaffold only"};
         const std::array<COLORREF, 3> colors{accent_color(), kWarning, kWarning};
 
         for (int index = 0; index < 3; ++index) {
@@ -226,9 +234,9 @@ void draw_page(HDC dc, const RECT& client) {
     draw_text(
         dc, body_text,
         L"This application is an early native Windows UI scaffold for the C++ port. "
-        L"The existing cross-platform core and Windows reader code are separate from "
-        L"this window. The application is not a finished CS2 client and does not include "
-        L"an anti-cheat bypass, stealth component, or kernel driver.",
+        L"The CS2 status only checks whether cs2.exe appears in the Windows process list; "
+        L"it does not open the game process or inspect its memory. The app is not a finished "
+        L"CS2 client and includes no anti-cheat bypass, stealth component, or kernel driver.",
         15, FW_NORMAL, kMuted, DT_LEFT | DT_TOP | DT_WORDBREAK);
 }
 
@@ -270,6 +278,15 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
     }
     case WM_ERASEBKGND:
         return 1;
+    case WM_TIMER:
+        if (w_param == 1) {
+            const auto previous_pid = g_cs2_pid;
+            update_game_process_status();
+            if (previous_pid != g_cs2_pid) {
+                InvalidateRect(window, nullptr, FALSE);
+            }
+        }
+        return 0;
     case WM_LBUTTONDOWN: {
         const POINT point{GET_X_LPARAM(l_param), GET_Y_LPARAM(l_param)};
         if (point.x < 190) {
@@ -334,6 +351,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
         return 0;
     }
     case WM_DESTROY:
+        KillTimer(window, 1);
         PostQuitMessage(0);
         return 0;
     default:
@@ -386,6 +404,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
         return 1;
     }
 
+    update_game_process_status();
+    SetTimer(window, 1, 1500, nullptr);
     ShowWindow(window, show_command);
     UpdateWindow(window);
 
