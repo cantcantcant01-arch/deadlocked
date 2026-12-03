@@ -279,7 +279,7 @@ void draw_page(HDC dc, const RECT& client) {
         L"CS2 client and includes no anti-cheat bypass, stealth component, or kernel driver.\n\n"
         L"Keyboard shortcuts: Ctrl+1 Overview, Ctrl+2 Preferences, Ctrl+3 About, "
         L"Ctrl+S save, Ctrl+O import profile, Ctrl+E export profile, "
-        L"Ctrl+R restore defaults, F5 refresh process status.",
+        L"Ctrl+G open settings folder, Ctrl+R restore defaults, F5 refresh process status.",
         15, FW_NORMAL, kMuted, DT_LEFT | DT_TOP | DT_WORDBREAK);
 }
 
@@ -539,6 +539,10 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM w_param, LPARAM l
         }
         if (control_down && w_param == 'E') {
             export_profile(window);
+            return 0;
+        }
+        if (control_down && w_param == 'G') {
+            open_preferences_folder(window);
             return 0;
         }
         if (control_down && w_param == 'R') {
